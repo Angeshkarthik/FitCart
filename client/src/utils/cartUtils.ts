@@ -6,6 +6,12 @@ import { resolveProductImage } from './productImages';
 export const FREE_DELIVERY_THRESHOLD = 1999;
 export const STANDARD_DELIVERY_CHARGE = 99;
 
+const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+
+export function isValidObjectId(value: string): boolean {
+  return OBJECT_ID_REGEX.test(value.trim());
+}
+
 export interface CartMutationResult {
   items: CartItem[];
   error?: string;
@@ -182,16 +188,22 @@ export function readRawStoredCart(raw: string | null): CartItem[] {
     for (const entry of parsed) {
       if (typeof entry !== 'object' || entry === null) continue;
       const record = entry as {
-        product?: Partial<Product> & { id?: unknown; image?: unknown };
+        product?: Partial<Product> & { id?: unknown; _id?: unknown; image?: unknown };
         quantity?: unknown;
       };
 
       const prod = record.product;
       const qty = typeof record.quantity === 'number' ? record.quantity : NaN;
+      const resolvedId =
+        typeof prod?.id === 'string'
+          ? prod.id
+          : typeof prod?._id === 'string'
+            ? prod._id
+            : null;
 
       if (
         !prod ||
-        typeof prod.id !== 'string' ||
+        !resolvedId ||
         typeof prod.name !== 'string' ||
         typeof prod.price !== 'number' ||
         !Number.isFinite(prod.price) ||
@@ -216,10 +228,10 @@ export function readRawStoredCart(raw: string | null): CartItem[] {
               : resolveProductImage(undefined);
 
       const normalizedProduct: Product = {
-        id: prod.id,
+        id: resolvedId,
         sku: typeof prod.sku === 'string' ? prod.sku : undefined,
         name: prod.name,
-        slug: typeof prod.slug === 'string' ? prod.slug : prod.id,
+        slug: typeof prod.slug === 'string' ? prod.slug : resolvedId,
         description: typeof prod.description === 'string' ? prod.description : '',
         price: prod.price,
         category: prod.category ?? 'Gym Accessories',

@@ -17,7 +17,7 @@ export interface CartContextValue {
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
   clearSyncNotices: () => void;
-  syncCartWithCatalog: () => Promise<void>;
+  syncCartWithCatalog: () => Promise<{ items: CartItem[]; synced: boolean }>;
 }
 
 export const CartContext = createContext<CartContextValue | undefined>(undefined);

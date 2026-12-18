@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -431,5 +432,194 @@ describe('FitCart full-stack frontend integration', () => {
     });
     expect(screen.getByText(/Price for/i)).toBeInTheDocument();
     expect(screen.getByText(/Quantity for/i)).toBeInTheDocument();
+  });
+
+  it('regression: migrates legacy SKU cart IDs to MongoDB _id under React StrictMode before checkout', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      'fitcart_cart_v1',
+      JSON.stringify([
+        {
+          product: {
+            id: 'fc-str-001',
+            name: 'FitCart Pro Adjustable Dumbbells (20 kg Pair)',
+            slug: 'fitcart-pro-adjustable-dumbbells',
+            description: 'Legacy Phase 2 item',
+            price: 4499,
+            category: 'Strength Training',
+            imageUrl: '/old.jpg',
+            stock: 6,
+            featured: true,
+            brand: 'FitCart Pro',
+          },
+          quantity: 1,
+        },
+      ]),
+    );
+
+    let capturedPayload: { items?: Array<{ productId?: string; quantity?: number }> } | null = null;
+    vi.stubGlobal(
+      'fetch',
+      createFetchMock({
+        orderHandler: (body) => {
+          capturedPayload = body as { items?: Array<{ productId?: string; quantity?: number }> };
+          return jsonResponse(
+            {
+              success: true,
+              message: 'Order created successfully',
+              data: {
+                _id: '6762b2c8f1c2d3e4a5b69901',
+                orderNumber: 'FC-20261218-9F4A1C2E',
+                customer: { fullName: 'Aarav Sharma', city: 'Bengaluru', state: 'Karnataka' },
+                items: [
+                  {
+                    productId: '6762a1b4f1c2d3e4a5b60001',
+                    productName: 'FitCart Pro Adjustable Dumbbells (20 kg Pair)',
+                    unitPrice: 4499,
+                    quantity: 1,
+                    lineTotal: 4499,
+                  },
+                ],
+                subtotal: 4499,
+                shippingFee: 0,
+                totalAmount: 4499,
+                paymentMethod: 'Mock Card',
+                paymentStatus: 'Mock Paid',
+                orderStatus: 'Confirmed',
+              },
+            },
+            201,
+          );
+        },
+      }),
+    );
+
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/checkout']}>
+          <CartProvider>
+            <Navbar />
+            <Routes>
+              <Route path="/checkout" element={<Checkout />} />
+              <Route path="/order-confirmation/:orderId" element={<OrderConfirmation />} />
+            </Routes>
+          </CartProvider>
+        </MemoryRouter>
+      </StrictMode>,
+    );
+
+    await user.type(screen.getByLabelText(/Full Name/i), 'Aarav Sharma');
+    await user.type(screen.getByLabelText(/Email Address/i), 'aarav@example.com');
+    await user.type(screen.getByLabelText(/Phone Number/i), '9876543210');
+    await user.type(screen.getByLabelText(/Delivery Address/i), '42 Indiranagar 100 Feet Road');
+    await user.type(screen.getByLabelText(/City/i), 'Bengaluru');
+    await user.type(screen.getByLabelText(/State/i), 'Karnataka');
+    await user.type(screen.getByLabelText(/PIN Code/i), '560038');
+
+    await user.click(screen.getByRole('button', { name: /Place Order/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /^Order Confirmed$/i })).toBeInTheDocument();
+    });
+
+    expect(capturedPayload).not.toBeNull();
+    expect(capturedPayload!.items![0].productId).toBe('6762a1b4f1c2d3e4a5b60001');
+  });
+
+  it('regression: reconciles legacy SKU cart IDs at checkout submit if initial mount sync failed', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      'fitcart_cart_v1',
+      JSON.stringify([
+        {
+          product: {
+            id: 'fc-str-001',
+            name: 'FitCart Pro Adjustable Dumbbells (20 kg Pair)',
+            slug: 'fitcart-pro-adjustable-dumbbells',
+            description: 'Legacy Phase 2 item',
+            price: 4499,
+            category: 'Strength Training',
+            imageUrl: '/old.jpg',
+            stock: 6,
+            featured: true,
+            brand: 'FitCart Pro',
+          },
+          quantity: 1,
+        },
+      ]),
+    );
+
+    let productCalls = 0;
+    let capturedProductId = '';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/products')) {
+          productCalls += 1;
+          if (productCalls === 1) {
+            return jsonResponse({ success: false, message: 'Temporary outage' }, 503);
+          }
+          return jsonResponse({
+            success: true,
+            count: MOCK_BACKEND_PRODUCTS.length,
+            data: MOCK_BACKEND_PRODUCTS,
+            pagination: { total: MOCK_BACKEND_PRODUCTS.length, page: 1, limit: 50, totalPages: 1 },
+          });
+        }
+        if (url.endsWith('/orders') && init?.method === 'POST') {
+          const body = JSON.parse(String(init.body)) as {
+            items: Array<{ productId: string }>;
+          };
+          capturedProductId = body.items[0].productId;
+          return jsonResponse(
+            {
+              success: true,
+              message: 'Order created successfully',
+              data: {
+                _id: '6762b2c8f1c2d3e4a5b69901',
+                orderNumber: 'FC-20261218-9F4A1C2E',
+                customer: { fullName: 'Aarav Sharma', city: 'Bengaluru', state: 'Karnataka' },
+                items: [
+                  {
+                    productId: capturedProductId,
+                    productName: 'FitCart Pro Adjustable Dumbbells (20 kg Pair)',
+                    unitPrice: 4499,
+                    quantity: 1,
+                    lineTotal: 4499,
+                  },
+                ],
+                subtotal: 4499,
+                shippingFee: 0,
+                totalAmount: 4499,
+                paymentMethod: 'Mock Card',
+                paymentStatus: 'Mock Paid',
+                orderStatus: 'Confirmed',
+              },
+            },
+            201,
+          );
+        }
+        return jsonResponse({ success: false, message: 'Not found' }, 404);
+      }),
+    );
+
+    renderWithRouter(['/checkout']);
+
+    await user.type(screen.getByLabelText(/Full Name/i), 'Aarav Sharma');
+    await user.type(screen.getByLabelText(/Email Address/i), 'aarav@example.com');
+    await user.type(screen.getByLabelText(/Phone Number/i), '9876543210');
+    await user.type(screen.getByLabelText(/Delivery Address/i), '42 Indiranagar 100 Feet Road');
+    await user.type(screen.getByLabelText(/City/i), 'Bengaluru');
+    await user.type(screen.getByLabelText(/State/i), 'Karnataka');
+    await user.type(screen.getByLabelText(/PIN Code/i), '560038');
+
+    await user.click(screen.getByRole('button', { name: /Place Order/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /^Order Confirmed$/i })).toBeInTheDocument();
+    });
+
+    expect(capturedProductId).toBe('6762a1b4f1c2d3e4a5b60001');
   });
 });

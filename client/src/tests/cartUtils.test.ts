@@ -5,6 +5,7 @@ import {
   addCartItem,
   calculateCartTotals,
   FREE_DELIVERY_THRESHOLD,
+  isValidObjectId,
   parseStoredCart,
   readRawStoredCart,
   reconcileCartWithCatalog,
@@ -176,5 +177,12 @@ describe('cartUtils & productImages', () => {
 
     expect(resolveProductImage('nonexistent-image.png')).toBe(PRODUCT_FALLBACK_IMAGE);
     expect(resolveProductImage(undefined)).toBe(PRODUCT_FALLBACK_IMAGE);
+  });
+
+  it('validates 24-hex MongoDB ObjectIds and rejects legacy SKU IDs', () => {
+    expect(isValidObjectId('6762a1b4f1c2d3e4a5b60001')).toBe(true);
+    expect(isValidObjectId('fc-str-001')).toBe(false);
+    expect(isValidObjectId('')).toBe(false);
+    expect(isValidObjectId('not-an-object-id')).toBe(false);
   });
 });

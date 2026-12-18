@@ -3,6 +3,7 @@ import type {
   CheckoutFormValues,
   OrderConfirmationData,
 } from '../types/cart';
+import { isValidObjectId } from '../utils/cartUtils';
 import { sanitizeCheckoutValues } from '../utils/validation';
 import { apiRequest, ApiError } from './api';
 
@@ -24,6 +25,17 @@ export async function createOrder(
     throw new ApiError({
       status: 400,
       message: 'Cannot place an order with an empty bag.',
+    });
+  }
+
+  const hasInvalidProductId = items.some(
+    (item) => !isValidObjectId(item.product.id),
+  );
+  if (hasInvalidProductId) {
+    throw new ApiError({
+      status: 400,
+      message:
+        'One or more items in your bag could not be matched to the live catalog. Please review your bag and try again.',
     });
   }
 

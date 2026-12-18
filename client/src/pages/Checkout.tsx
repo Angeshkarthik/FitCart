@@ -6,6 +6,7 @@ import { ApiError } from '../services/api';
 import { createOrder } from '../services/orderService';
 import type { CheckoutFormErrors, CheckoutFormValues, PaymentMethod } from '../types/cart';
 import { validateCheckoutForm } from '../utils/validation';
+import { isValidObjectId } from '../utils/cartUtils';
 import { OrderSummary } from '../components/OrderSummary';
 import { formatCurrency } from '../utils/formatCurrency';
 
@@ -33,7 +34,7 @@ const BACKEND_FIELD_MAP: Record<string, keyof CheckoutFormValues> = {
 };
 
 export function Checkout() {
-  const { items, totals, clearCart, syncCartWithCatalog } = useCart();
+  const { items, totals, syncNotices, clearCart, syncCartWithCatalog } = useCart();
   const navigate = useNavigate();
 
   const [formValues, setFormValues] = useState<CheckoutFormValues>(INITIAL_FORM);
@@ -44,6 +45,18 @@ export function Checkout() {
   if (items.length === 0) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6 lg:px-8">
+        {syncNotices.length > 0 && (
+          <div
+            role="status"
+            className="mb-8 border border-neutral-300 bg-neutral-50 px-4 py-3 text-left text-xs text-neutral-700"
+          >
+            <ul className="list-disc space-y-1 pl-4">
+              {syncNotices.map((notice, idx) => (
+                <li key={idx}>{notice}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="mx-auto flex h-16 w-16 items-center justify-center border border-neutral-200 bg-neutral-100">
           <ShoppingBag className="h-7 w-7 text-neutral-700" />
         </div>
@@ -91,7 +104,31 @@ export function Checkout() {
 
     setIsSubmitting(true);
     try {
-      const order = await createOrder(items, formValues);
+      let checkoutItems = items;
+      const needsCatalogSync = checkoutItems.some(
+        (item) => !isValidObjectId(item.product.id),
+      );
+
+      if (needsCatalogSync) {
+        const syncResult = await syncCartWithCatalog();
+        checkoutItems = syncResult.items;
+
+        if (!syncResult.synced) {
+          setSubmitError(
+            'Unable to verify your bag items with the FitCart server right now. Your bag has been preserved—please try again.',
+          );
+          return;
+        }
+
+        if (checkoutItems.length === 0) {
+          setSubmitError(
+            'Previously saved items in your bag are no longer available. Please add available items before checking out.',
+          );
+          return;
+        }
+      }
+
+      const order = await createOrder(checkoutItems, formValues);
       clearCart();
       navigate(`/order-confirmation/${encodeURIComponent(order._id)}`, {
         state: { order },

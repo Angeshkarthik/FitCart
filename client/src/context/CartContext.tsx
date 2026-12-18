@@ -38,7 +38,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>(readInitialCart);
   const [syncNotices, setSyncNotices] = useState<string[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
-  const hasAttemptedInitialSync = useRef(false);
+
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
+  // Tracks whether initial catalog reconciliation actually completed (StrictMode-safe)
+  const hasCompletedInitialSync = useRef(false);
 
   useEffect(() => {
     try {
@@ -48,46 +55,54 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, [items]);
 
-  const applyCatalogSync = useCallback((catalog: Product[]) => {
-    setItems((prev) => {
-      if (prev.length === 0) return prev;
-      const result = reconcileCartWithCatalog(prev, catalog);
-      if (result.notices.length > 0) {
-        setSyncNotices(result.notices);
-      }
-      return result.items;
-    });
+  const applyCatalogSync = useCallback((catalog: Product[]): CartItem[] => {
+    const current = itemsRef.current;
+    if (current.length === 0) return current;
+
+    const result = reconcileCartWithCatalog(current, catalog);
+    itemsRef.current = result.items;
+    setItems(result.items);
+    if (result.notices.length > 0) {
+      setSyncNotices(result.notices);
+    }
+    return result.items;
   }, []);
 
-  const syncCartWithCatalog = useCallback(async () => {
+  const syncCartWithCatalog = useCallback(async (): Promise<{
+    items: CartItem[];
+    synced: boolean;
+  }> => {
     setIsSyncing(true);
     try {
       const response = await getAllProducts({ limit: 50 });
-      applyCatalogSync(response.products);
+      const reconciled = applyCatalogSync(response.products);
+      hasCompletedInitialSync.current = true;
+      return { items: reconciled, synced: true };
     } catch {
       // Preserve cart contents safely during temporary backend outages
+      return { items: itemsRef.current, synced: false };
     } finally {
       setIsSyncing(false);
     }
   }, [applyCatalogSync]);
 
   useEffect(() => {
-    if (hasAttemptedInitialSync.current || items.length === 0) return;
-    hasAttemptedInitialSync.current = true;
+    if (hasCompletedInitialSync.current || itemsRef.current.length === 0) return;
+
     const controller = new AbortController();
 
     getAllProducts({ limit: 50 }, controller.signal)
       .then((response) => {
-        if (!controller.signal.aborted) {
-          applyCatalogSync(response.products);
-        }
+        if (controller.signal.aborted) return;
+        hasCompletedInitialSync.current = true;
+        applyCatalogSync(response.products);
       })
       .catch(() => {
         // Preserve stored cart items on temporary backend failures
       });
 
     return () => controller.abort();
-  }, [items.length, applyCatalogSync]);
+  }, [applyCatalogSync]);
 
   const addToCart = useCallback(
     (product: Product, quantity = 1): CartActionFeedback => {
@@ -124,6 +139,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearCart = useCallback(() => {
+    itemsRef.current = [];
     setItems([]);
     setSyncNotices([]);
   }, []);
