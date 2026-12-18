@@ -1,8 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
-import { PRODUCTS } from '../data/products';
-import { PRODUCT_CATEGORIES, type ProductCategory, type SortOption } from '../types/product';
+import { RefreshCw, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
+import { getAllProducts } from '../services/productService';
+import {
+  PRODUCT_CATEGORIES,
+  type Product,
+  type ProductCategory,
+  type SortOption,
+} from '../types/product';
 import { ProductCard } from '../components/ProductCard';
 
 function isValidCategory(value: string | null): value is ProductCategory {
@@ -12,74 +17,117 @@ function isValidCategory(value: string | null): value is ProductCategory {
 export function Products() {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const initialCategoryParam = searchParams.get('category');
-  const initialSearchParam = searchParams.get('search') ?? '';
-
-  const [searchTerm, setSearchTerm] = useState(initialSearchParam);
-  const [selectedCategory, setSelectedCategory] = useState<'All' | ProductCategory>(
-    isValidCategory(initialCategoryParam) ? initialCategoryParam : 'All',
-  );
-  const [sortBy, setSortBy] = useState<SortOption>('featured');
-
-  // Sync URL parameter changes (e.g. clicking category or header search while on /products)
   const urlCategory = searchParams.get('category');
-  const urlSearch = searchParams.get('search');
+  const urlSearch = searchParams.get('search') ?? '';
 
   const activeCategory: 'All' | ProductCategory = isValidCategory(urlCategory)
     ? urlCategory
-    : selectedCategory;
-  const activeSearch = urlSearch !== null ? urlSearch : searchTerm;
+    : 'All';
 
-  const updateFilters = (next: {
-    category?: 'All' | ProductCategory;
-    search?: string;
-  }) => {
-    const nextCategory = next.category !== undefined ? next.category : activeCategory;
-    const nextSearch = next.search !== undefined ? next.search : activeSearch;
+  const [searchInput, setSearchInput] = useState(urlSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
+  const [sortBy, setSortBy] = useState<SortOption>('featured');
 
-    setSelectedCategory(nextCategory);
-    setSearchTerm(nextSearch);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [matchingCount, setMatchingCount] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
 
-    const params = new URLSearchParams();
-    if (nextCategory !== 'All') {
-      params.set('category', nextCategory);
+  // Sync local searchInput when URL ?search= changes externally (e.g., Navbar search)
+  useEffect(() => {
+    setSearchInput(urlSearch);
+    setDebouncedSearch(urlSearch);
+  }, [urlSearch]);
+
+  // Debounce search typing (250ms) and keep URL query parameters synced
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchInput);
+      const trimmed = searchInput.trim();
+      const currentUrlSearch = (searchParams.get('search') ?? '').trim();
+      if (trimmed !== currentUrlSearch) {
+        const nextParams = new URLSearchParams(searchParams);
+        if (trimmed) {
+          nextParams.set('search', trimmed);
+        } else {
+          nextParams.delete('search');
+        }
+        setSearchParams(nextParams, { replace: true });
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [searchInput, searchParams, setSearchParams]);
+
+  const fetchCatalog = useCallback(
+    async (
+      query: { search: string; category: 'All' | ProductCategory; sort: SortOption },
+      signal?: AbortSignal,
+    ) => {
+      const currentReqId = ++requestIdRef.current;
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const response = await getAllProducts(
+          {
+            search: query.search,
+            category: query.category,
+            sort: query.sort,
+            limit: 50,
+          },
+          signal,
+        );
+
+        if (currentReqId !== requestIdRef.current) return;
+        setProducts(response.products);
+        setMatchingCount(response.total);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (currentReqId !== requestIdRef.current) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load products from the FitCart server.',
+        );
+      } finally {
+        if (currentReqId === requestIdRef.current && !signal?.aborted) {
+          setIsLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchCatalog(
+      { search: debouncedSearch, category: activeCategory, sort: sortBy },
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, [debouncedSearch, activeCategory, sortBy, fetchCatalog]);
+
+  const handleCategoryChange = (category: 'All' | ProductCategory) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (category === 'All') {
+      nextParams.delete('category');
+    } else {
+      nextParams.set('category', category);
     }
-    if (nextSearch.trim()) {
-      params.set('search', nextSearch);
-    }
-    setSearchParams(params, { replace: true });
+    setSearchParams(nextParams, { replace: true });
   };
 
   const handleClearFilters = () => {
-    setSelectedCategory('All');
-    setSearchTerm('');
+    setSearchInput('');
+    setDebouncedSearch('');
     setSortBy('featured');
     setSearchParams({}, { replace: true });
   };
 
-  const filteredProducts = useMemo(() => {
-    const normalizedQuery = activeSearch.trim().toLowerCase();
-
-    const matches = PRODUCTS.filter((product) => {
-      const matchesCategory =
-        activeCategory === 'All' || product.category === activeCategory;
-      const matchesSearch =
-        normalizedQuery === '' ||
-        product.name.toLowerCase().includes(normalizedQuery);
-      return matchesCategory && matchesSearch;
-    });
-
-    if (sortBy === 'price-asc') {
-      return [...matches].sort((a, b) => a.price - b.price);
-    }
-    if (sortBy === 'price-desc') {
-      return [...matches].sort((a, b) => b.price - a.price);
-    }
-    return matches;
-  }, [activeCategory, activeSearch, sortBy]);
-
   const hasActiveFilters =
-    activeCategory !== 'All' || activeSearch.trim() !== '' || sortBy !== 'featured';
+    activeCategory !== 'All' || debouncedSearch.trim() !== '' || sortBy !== 'featured';
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
@@ -93,7 +141,9 @@ export function Products() {
             {activeCategory === 'All' ? 'All Training Gear' : activeCategory}
           </h1>
           <p className="text-sm font-medium text-neutral-600" data-testid="product-count">
-            Showing {filteredProducts.length} of {PRODUCTS.length} products
+            {isLoading
+              ? 'Loading products...'
+              : `Showing ${matchingCount} product${matchingCount === 1 ? '' : 's'}`}
           </p>
         </div>
       </div>
@@ -108,8 +158,8 @@ export function Products() {
           <input
             id="catalog-search"
             type="search"
-            value={activeSearch}
-            onChange={(e) => updateFilters({ search: e.target.value })}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search by product name..."
             className="w-full border border-neutral-300 bg-white py-2.5 pl-10 pr-4 text-sm text-neutral-950 placeholder:text-neutral-400 focus:border-neutral-950 focus:outline-none"
           />
@@ -118,7 +168,10 @@ export function Products() {
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="h-4 w-4 text-neutral-500" />
-            <label htmlFor="sort-select" className="text-xs font-semibold text-neutral-700 uppercase">
+            <label
+              htmlFor="sort-select"
+              className="text-xs font-semibold text-neutral-700 uppercase"
+            >
               Sort
             </label>
             <select
@@ -154,7 +207,7 @@ export function Products() {
       >
         <button
           type="button"
-          onClick={() => updateFilters({ category: 'All' })}
+          onClick={() => handleCategoryChange('All')}
           className={`px-4 py-2 text-xs font-semibold tracking-wider uppercase transition-colors ${
             activeCategory === 'All'
               ? 'bg-neutral-950 text-white'
@@ -167,7 +220,7 @@ export function Products() {
           <button
             key={category}
             type="button"
-            onClick={() => updateFilters({ category })}
+            onClick={() => handleCategoryChange(category)}
             className={`px-4 py-2 text-xs font-semibold tracking-wider uppercase transition-colors ${
               activeCategory === category
                 ? 'bg-neutral-950 text-white'
@@ -179,8 +232,48 @@ export function Products() {
         ))}
       </div>
 
-      {/* Product Grid or Empty State */}
-      {filteredProducts.length === 0 ? (
+      {/* Loading, Error, Empty, or Product Grid */}
+      {isLoading ? (
+        <div
+          aria-label="Loading products grid"
+          className="mt-8 grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-3 lg:grid-cols-4"
+        >
+          {Array.from({ length: 8 }).map((_, index) => (
+            <div key={index} className="animate-pulse border border-neutral-200 bg-white">
+              <div className="aspect-square w-full bg-neutral-200" />
+              <div className="space-y-3 p-4">
+                <div className="h-3 w-1/3 bg-neutral-200" />
+                <div className="h-4 w-5/6 bg-neutral-200" />
+                <div className="h-9 w-full bg-neutral-200" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : error ? (
+        <div
+          role="alert"
+          className="mt-12 border border-red-200 bg-red-50/40 px-6 py-14 text-center"
+        >
+          <h2 className="font-display text-2xl font-bold text-neutral-950 uppercase">
+            Unable to Load Products
+          </h2>
+          <p className="mx-auto mt-2 max-w-md text-sm text-neutral-700">{error}</p>
+          <button
+            type="button"
+            onClick={() =>
+              void fetchCatalog({
+                search: debouncedSearch,
+                category: activeCategory,
+                sort: sortBy,
+              })
+            }
+            className="mt-6 inline-flex items-center gap-2 bg-neutral-950 px-6 py-3 text-xs font-semibold tracking-wider text-white uppercase transition-colors hover:bg-neutral-800"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </button>
+        </div>
+      ) : products.length === 0 ? (
         <div className="mt-12 border border-neutral-200 bg-neutral-50 px-6 py-16 text-center">
           <h2 className="font-display text-2xl font-bold text-neutral-950 uppercase">
             No Matching Products Found
@@ -199,7 +292,7 @@ export function Products() {
         </div>
       ) : (
         <div className="mt-8 grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-3 lg:grid-cols-4">
-          {filteredProducts.map((product) => (
+          {products.map((product) => (
             <ProductCard key={product.id} product={product} />
           ))}
         </div>

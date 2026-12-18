@@ -1,18 +1,52 @@
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ShieldCheck, ShoppingBag, Truck } from 'lucide-react';
+import { ArrowRight, RefreshCw, ShieldCheck, ShoppingBag, Truck } from 'lucide-react';
 import {
   CATEGORY_META,
   HERO_BANNER_IMAGE,
-  PRODUCTS,
   PROMO_BANNER_IMAGE,
-} from '../data/products';
+} from '../utils/productImages';
+import { getAllProducts } from '../services/productService';
+import type { Product } from '../types/product';
 import { CategoryCard } from '../components/CategoryCard';
 import { ProductCard } from '../components/ProductCard';
 import { FREE_DELIVERY_THRESHOLD, STANDARD_DELIVERY_CHARGE } from '../utils/cartUtils';
 import { formatCurrency } from '../utils/formatCurrency';
 
 export function Home() {
-  const featuredProducts = PRODUCTS.filter((product) => product.featured);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadFeatured = useCallback(async (signal?: AbortSignal) => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const response = await getAllProducts({ limit: 50 }, signal);
+      setProducts(response.products);
+      setTotalCount(response.total);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to load featured products from the server.',
+      );
+    } finally {
+      if (!signal?.aborted) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadFeatured(controller.signal);
+    return () => controller.abort();
+  }, [loadFeatured]);
+
+  const featuredProducts = products.filter((product) => product.featured);
 
   return (
     <div>
@@ -104,16 +138,59 @@ export function Home() {
               to="/products"
               className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wider text-neutral-950 uppercase hover:underline"
             >
-              Browse All {PRODUCTS.length} Products
+              {totalCount !== null ? `Browse All ${totalCount} Products` : 'Browse All Products'}
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
-          <div className="mt-8 grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-3 lg:grid-cols-4">
-            {featuredProducts.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
+          {isLoading ? (
+            <div
+              aria-label="Loading featured products"
+              className="mt-8 grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-3 lg:grid-cols-4"
+            >
+              {Array.from({ length: 8 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="animate-pulse border border-neutral-200 bg-white"
+                >
+                  <div className="aspect-square w-full bg-neutral-200" />
+                  <div className="space-y-3 p-4">
+                    <div className="h-3 w-1/3 bg-neutral-200" />
+                    <div className="h-4 w-5/6 bg-neutral-200" />
+                    <div className="h-9 w-full bg-neutral-200" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : error ? (
+            <div
+              role="alert"
+              className="mt-8 border border-red-200 bg-white px-6 py-10 text-center"
+            >
+              <h3 className="font-display text-2xl font-bold text-neutral-950 uppercase">
+                Unable to Load Featured Equipment
+              </h3>
+              <p className="mx-auto mt-2 max-w-md text-sm text-neutral-600">{error}</p>
+              <button
+                type="button"
+                onClick={() => void loadFeatured()}
+                className="mt-5 inline-flex items-center gap-2 bg-neutral-950 px-5 py-2.5 text-xs font-semibold tracking-wider text-white uppercase transition-colors hover:bg-neutral-800"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry
+              </button>
+            </div>
+          ) : featuredProducts.length === 0 ? (
+            <div className="mt-8 border border-neutral-200 bg-white px-6 py-10 text-center text-sm text-neutral-600">
+              No featured products are currently available.
+            </div>
+          ) : (
+            <div className="mt-8 grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-3 lg:grid-cols-4">
+              {featuredProducts.map((product) => (
+                <ProductCard key={product.id} product={product} />
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

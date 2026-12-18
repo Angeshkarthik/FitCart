@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
-import type { CategoryMeta } from '../data/products';
-import { PRODUCT_FALLBACK_IMAGE } from '../data/products';
+import type { CategoryMeta } from '../utils/productImages';
+import { PRODUCT_FALLBACK_IMAGE } from '../utils/productImages';
 
 interface CategoryCardProps {
   category: CategoryMeta;
