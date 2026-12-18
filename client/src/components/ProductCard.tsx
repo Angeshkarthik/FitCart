@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ShoppingBag } from 'lucide-react';
 import type { Product } from '../types/product';
-import { PRODUCT_FALLBACK_IMAGE } from '../data/products';
+import { PRODUCT_FALLBACK_IMAGE } from '../utils/productImages';
 import { useCart } from '../hooks/useCart';
 import { formatCurrency } from '../utils/formatCurrency';
 

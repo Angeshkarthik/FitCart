@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, ShoppingBag } from 'lucide-react';
-import { PRODUCTS, PRODUCT_FALLBACK_IMAGE } from '../data/products';
+import { ArrowLeft, Check, RefreshCw, ShoppingBag } from 'lucide-react';
+import { ApiError } from '../services/api';
+import { getProductById, getProductsByCategory } from '../services/productService';
+import type { Product } from '../types/product';
+import { PRODUCT_FALLBACK_IMAGE } from '../utils/productImages';
 import { useCart } from '../hooks/useCart';
 import { QuantitySelector } from '../components/QuantitySelector';
 import { ProductCard } from '../components/ProductCard';
@@ -12,14 +15,121 @@ export function ProductDetails() {
   const navigate = useNavigate();
   const { items, addToCart } = useCart();
 
-  const product = PRODUCTS.find((item) => item.id === id);
+  const [product, setProduct] = useState<Product | null>(null);
+  const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const [quantity, setQuantity] = useState(1);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(
     null,
   );
 
-  if (!product) {
+  const loadProduct = useCallback(
+    async (productId: string, signal?: AbortSignal) => {
+      setIsLoading(true);
+      setNotFound(false);
+      setError(null);
+      setFeedback(null);
+      setQuantity(1);
+
+      try {
+        const fetched = await getProductById(productId, signal);
+        if (signal?.aborted) return;
+        setProduct(fetched);
+
+        try {
+          const categoryItems = await getProductsByCategory(fetched.category, signal);
+          if (!signal?.aborted) {
+            setRelatedProducts(
+              categoryItems.filter((item) => item.id !== fetched.id).slice(0, 4),
+            );
+          }
+        } catch {
+          // Related products are supplementary; ignore non-critical errors
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (err instanceof ApiError && (err.status === 400 || err.status === 404)) {
+          setNotFound(true);
+          setProduct(null);
+        } else {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load product details from the server.',
+          );
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setIsLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!id) {
+      setNotFound(true);
+      setIsLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    void loadProduct(id, controller.signal);
+    return () => controller.abort();
+  }, [id, loadProduct]);
+
+  if (isLoading) {
+    return (
+      <div
+        aria-label="Loading product details"
+        className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8"
+      >
+        <div className="h-4 w-24 animate-pulse bg-neutral-200" />
+        <div className="mt-6 grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-14">
+          <div className="aspect-square w-full animate-pulse bg-neutral-200" />
+          <div className="space-y-4 py-8">
+            <div className="h-3 w-40 animate-pulse bg-neutral-200" />
+            <div className="h-10 w-3/4 animate-pulse bg-neutral-200" />
+            <div className="h-7 w-28 animate-pulse bg-neutral-200" />
+            <div className="h-24 w-full animate-pulse bg-neutral-200" />
+            <div className="h-12 w-full animate-pulse bg-neutral-200" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6 lg:px-8">
+        <h1 className="font-display text-4xl font-extrabold text-neutral-950 uppercase">
+          Unable to Load Product
+        </h1>
+        <p className="mt-3 text-sm text-neutral-600">{error}</p>
+        <div className="mt-8 flex flex-wrap justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => id && void loadProduct(id)}
+            className="inline-flex items-center gap-2 bg-neutral-950 px-6 py-3 text-xs font-semibold tracking-wider text-white uppercase transition-colors hover:bg-neutral-800"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Retry
+          </button>
+          <Link
+            to="/products"
+            className="inline-flex items-center gap-2 border border-neutral-300 bg-white px-6 py-3 text-xs font-semibold tracking-wider text-neutral-950 uppercase hover:border-neutral-950"
+          >
+            Back to Shop
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (notFound || !product) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6 lg:px-8">
         <p className="text-xs font-bold tracking-widest text-neutral-500 uppercase">
@@ -29,7 +139,7 @@ export function ProductDetails() {
           We couldn&apos;t find that equipment
         </h1>
         <p className="mt-3 text-sm text-neutral-600">
-          The product ID you requested does not match any item in the current FitCart catalog.
+          The product ID you requested is invalid or no longer available in FitCart.
         </p>
         <Link
           to="/products"
@@ -48,10 +158,6 @@ export function ProductDetails() {
   const isOutOfStock = product.stock <= 0;
   const isMaxInCart = !isOutOfStock && remainingStock === 0;
   const safeSelectedQuantity = Math.min(quantity, Math.max(1, remainingStock));
-
-  const relatedProducts = PRODUCTS.filter(
-    (item) => item.category === product.category && item.id !== product.id,
-  ).slice(0, 4);
 
   const handleAddToCart = () => {
     const result = addToCart(product, safeSelectedQuantity);
@@ -194,7 +300,7 @@ export function ProductDetails() {
           </div>
 
           {/* Specifications */}
-          {product.specifications && (
+          {product.specifications && Object.keys(product.specifications).length > 0 && (
             <div className="mt-8 border-t border-neutral-200 pt-6">
               <h2 className="font-display text-xl font-bold tracking-tight text-neutral-950 uppercase">
                 Specifications
