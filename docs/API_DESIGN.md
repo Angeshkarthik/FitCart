@@ -1,12 +1,12 @@
 # FitCart — API Design
 
 Base URL (local development): `http://localhost:5000`  
-All endpoints exchange `application/json` payloads.
+All endpoints exchange `application/json` payloads. Currency values are in **Indian Rupees (`₹`)**, calculated server-side in integer paise.
 
 ---
 
 ## Standard Error Response Format
-All `4xx` and `5xx` responses follow a consistent JSON structure:
+All `4xx` and `5xx` responses follow a consistent JSON structure without exposing stack traces, credentials, or internal paths:
 
 ```json
 {
@@ -14,81 +14,69 @@ All `4xx` and `5xx` responses follow a consistent JSON structure:
   "message": "Human-readable summary of the error",
   "errors": [
     {
-      "field": "email",
-      "message": "Please enter a valid email address"
+      "field": "customer.email",
+      "message": "Enter a valid email address"
     }
   ]
 }
 ```
-*(The `errors` array is included for field-level validation failures and omitted when not applicable.)*
 
 ---
 
 ## 1. Health Check — `GET /api/health`
 
-- **Purpose:** Verify that the Express backend is running and check the MongoDB connection state.
+- **Purpose:** Verify that the Express backend is running and report the live MongoDB connection status.
 - **HTTP Method:** `GET`
 - **Request Parameters:** None
-- **Validation Requirements:** None
+- **Success Status Code:** `200 OK`
+- **Error Status Code:** `503 Service Unavailable` (when MongoDB is not connected)
 
-### Example Request
-```http
-GET /api/health HTTP/1.1
-Host: localhost:5000
-```
-
-### Success Status Codes & Example Response
-- **`200 OK`**
+### Example Response (`200 OK`)
 ```json
 {
   "success": true,
-  "status": "ok",
-  "service": "FitCart API",
-  "database": "connected",
-  "timestamp": "2026-12-18T12:00:00.000Z"
+  "message": "FitCart API is running",
+  "database": "connected"
 }
 ```
-
-### Error Status Codes
-- **`500 Internal Server Error`:** Unexpected server failure.
 
 ---
 
 ## 2. List Products — `GET /api/products`
 
-- **Purpose:** Retrieve active gym and fitness products with optional keyword search, category filtering, sorting, and pagination.
+- **Purpose:** Retrieve active gym and fitness products with optional case-insensitive search, category filtering, price sorting, and pagination.
 - **HTTP Method:** `GET`
 - **Request Parameters (Query String):**
-  - `search` *(optional, string)* — Case-insensitive keyword matched against `name` and `description`.
-  - `category` *(optional, string)* — Exact category name (`Dumbbells`, `Resistance Bands`, `Gym Gloves`, `Lifting Belts`, `Gym Bags`, `Water Bottles`). Omitting or passing `All` returns all categories.
-  - `sort` *(optional, string)* — `price_asc`, `price_desc`, or `newest` (default).
-  - `page` *(optional, integer, default `1`)* — Page number (`>= 1`).
-  - `limit` *(optional, integer, default `12`)* — Items per page (`1–50`).
-- **Validation Requirements:**
-  - If `category` is supplied (and not `All`), it must be a recognized category string; otherwise return `400 Bad Request`.
-  - `page` and `limit`, if provided, must be positive integers.
+  - `search` *(optional, string, max 100)* — Case-insensitive regex-escaped keyword matched against `name` and `description`.
+  - `category` *(optional, string)* — `All`, `Strength Training`, `Gym Accessories`, `Recovery and Mobility`, `Yoga and Fitness`, or `Bags and Hydration`.
+  - `sort` *(optional, string)* — `featured` (default), `price_asc`, `price_desc`, or `newest`.
+  - `page` *(optional, integer, default `1`)* — `>= 1`.
+  - `limit` *(optional, integer, default `20`)* — `1–50`.
+- **Validation Requirements:** Unknown query keys, unknown categories, or `$` operator keys return `400 Bad Request`.
 
 ### Example Request
 ```http
-GET /api/products?category=Dumbbells&search=hex HTTP/1.1
+GET /api/products?category=Strength%20Training&search=dumbbell&sort=price_asc HTTP/1.1
 Host: localhost:5000
 ```
 
-### Success Status Codes & Example Response
-- **`200 OK`**
+### Success Status Codes & Example Response (`200 OK`)
 ```json
 {
   "success": true,
+  "count": 1,
   "data": [
     {
       "_id": "6762a1b4f1c2d3e4a5b60001",
-      "name": "FitCart Hex Rubber Dumbbell Pair (10 kg)",
-      "slug": "fitcart-hex-rubber-dumbbell-pair-10kg",
-      "description": "Durable cast-iron hex dumbbells coated in protective rubber with ergonomic knurled steel handles.",
-      "price": 59.99,
-      "category": "Dumbbells",
-      "imageUrl": "/images/products/hex-dumbbell-10kg.jpg",
-      "stock": 18,
+      "sku": "fc-str-001",
+      "name": "FitCart Pro Adjustable Dumbbells (20 kg Pair)",
+      "slug": "fitcart-pro-adjustable-dumbbells",
+      "description": "Space-saving cast-iron adjustable dumbbell set with knurled chrome handles and quick-lock spin collars.",
+      "price": 4499,
+      "category": "Strength Training",
+      "image": "adjustable-dumbbells.jpg",
+      "stock": 6,
+      "featured": true,
       "brand": "FitCart Pro",
       "isActive": true
     }
@@ -96,82 +84,40 @@ Host: localhost:5000
   "pagination": {
     "total": 1,
     "page": 1,
-    "limit": 12,
+    "limit": 20,
     "totalPages": 1
   }
 }
 ```
 
 ### Error Status Codes
-- **`400 Bad Request`:** Invalid query parameters (e.g., unknown category or negative `page`).
-- **`500 Internal Server Error`:** Database query failure.
+- **`400 Bad Request`:** Invalid query parameters.
+- **`500 Internal Server Error`:** Unexpected server failure.
 
 ---
 
 ## 3. Get Single Product — `GET /api/products/:id`
 
-- **Purpose:** Retrieve full details for a single product by its MongoDB `_id`.
+- **Purpose:** Retrieve full details for a single active product by its MongoDB `_id`.
 - **HTTP Method:** `GET`
-- **Request Parameters (Path):**
-  - `id` *(required, string)* — Valid 24-character MongoDB ObjectId.
-- **Validation Requirements:**
-  - `id` must be a valid MongoDB ObjectId format (`mongoose.Types.ObjectId.isValid(id)`).
-
-### Example Request
-```http
-GET /api/products/6762a1b4f1c2d3e4a5b60001 HTTP/1.1
-Host: localhost:5000
-```
-
-### Success Status Codes & Example Response
-- **`200 OK`**
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "6762a1b4f1c2d3e4a5b60001",
-    "name": "FitCart Hex Rubber Dumbbell Pair (10 kg)",
-    "slug": "fitcart-hex-rubber-dumbbell-pair-10kg",
-    "description": "Durable cast-iron hex dumbbells coated in protective rubber with ergonomic knurled steel handles.",
-    "price": 59.99,
-    "category": "Dumbbells",
-    "imageUrl": "/images/products/hex-dumbbell-10kg.jpg",
-    "stock": 18,
-    "brand": "FitCart Pro",
-    "specifications": {
-      "weight": "2 x 10 kg",
-      "material": "Cast Iron & Rubber",
-      "grip": "Chrome Knurled Steel"
-    },
-    "isActive": true,
-    "createdAt": "2026-12-18T10:00:00.000Z",
-    "updatedAt": "2026-12-18T10:00:00.000Z"
-  }
-}
-```
-
-### Error Status Codes
-- **`400 Bad Request`:** Malformed product `id`.
-- **`404 Not Found`:** No active product exists with the given `id`.
-- **`500 Internal Server Error`:** Unexpected server error.
+- **Request Parameters (Path):** `id` *(required, 24-character MongoDB ObjectId)*.
+- **Validation Requirements:** `id` must pass `mongoose.Types.ObjectId.isValid(id)`.
+- **Success Status Code:** `200 OK`
+- **Error Status Codes:** `400 Bad Request` (malformed ID), `404 Not Found` (product missing/inactive).
 
 ---
 
 ## 4. Create Mock Order — `POST /api/orders`
 
-- **Purpose:** Validate customer details and cart items, verify product availability, **recalculate all prices and totals on the server**, decrement stock, generate a unique `orderNumber`, and persist the order in MongoDB.
+- **Purpose:** Validate customer details and cart items, merge duplicate `productId` entries, verify product availability, **recalculate all prices and delivery charges on the server in paise**, atomically decrement stock (with rollback on failure), generate an unpredictable `orderNumber`, persist the order in MongoDB, and return a safe confirmation.
 - **HTTP Method:** `POST`
-- **Request Parameters (JSON Body):**
-  - `customer` *(required, object)*: `fullName`, `email`, `phone`, `shippingAddress` (`street`, `city`, `state`, `postalCode`, `country`).
-  - `items` *(required, non-empty array)*: Each item requires `{ productId, quantity }`.
-  - `paymentMethod` *(required, string)*: `"Mock Card"` or `"Cash on Delivery"`.
-- **Validation Requirements:**
-  - `items` must contain at least 1 item; duplicate `productId` entries in the payload are either merged or rejected cleanly.
-  - Every `productId` must be a valid ObjectId corresponding to an active product in MongoDB.
-  - Every `quantity` must be an integer `>= 1` and `<= product.stock`.
-  - All `customer` fields and `shippingAddress` fields must be present and valid (email format, non-empty strings).
-  - `paymentMethod` must match the allowed mock payment enum.
-  - **Server-side pricing rule:** Any `price`, `subtotal`, or `total` sent by the client is **ignored**; the server computes `unitPrice`, `lineTotal`, `subtotal`, `shippingFee`, and `totalAmount` strictly from MongoDB product records.
+- **Request Body:**
+  - `customer`: `{ fullName, email, phone, address (or street), city, state, pinCode }`
+  - `items`: Non-empty array of `{ productId, quantity }` (`1 <= quantity <= 100`)
+  - `paymentMethod`: `"Mock Card"`, `"Cash on Delivery"`, or `"mock"`
+- **Server Rules:**
+  - Client-supplied prices, subtotals, shipping fees, or totals are stripped and ignored.
+  - Delivery charge: `₹99` when `subtotal < ₹1,999`; `₹0` when `subtotal >= ₹1,999`.
 
 ### Example Request
 ```http
@@ -181,61 +127,50 @@ Content-Type: application/json
 
 {
   "customer": {
-    "fullName": "Aarav Sharma",
-    "email": "aarav.sharma@example.com",
-    "phone": "+1 555-234-5678",
-    "shippingAddress": {
-      "street": "42 Maplewood Avenue",
-      "city": "Austin",
-      "state": "TX",
-      "postalCode": "78701",
-      "country": "USA"
-    }
+    "fullName": "Demo Customer",
+    "email": "demo@example.com",
+    "phone": "9876543210",
+    "address": "123 Example Street",
+    "city": "Chennai",
+    "state": "Tamil Nadu",
+    "pinCode": "600001"
   },
   "items": [
     {
-      "productId": "6762a1b4f1c2d3e4a5b60001",
-      "quantity": 1
+      "productId": "6762a1b4f1c2d3e4a5b60003",
+      "quantity": 2
     }
   ],
-  "paymentMethod": "Mock Card"
+  "paymentMethod": "mock"
 }
 ```
 
-### Success Status Codes & Example Response
-- **`201 Created`**
+### Example Response (`201 Created`)
 ```json
 {
   "success": true,
   "message": "Order created successfully",
   "data": {
     "_id": "6762b2c8f1c2d3e4a5b69901",
-    "orderNumber": "FC-20261218-4821",
+    "orderNumber": "FC-20261218-9F4A1C2E",
     "customer": {
-      "fullName": "Aarav Sharma",
-      "email": "aarav.sharma@example.com",
-      "phone": "+1 555-234-5678",
-      "shippingAddress": {
-        "street": "42 Maplewood Avenue",
-        "city": "Austin",
-        "state": "TX",
-        "postalCode": "78701",
-        "country": "USA"
-      }
+      "fullName": "Demo Customer",
+      "city": "Chennai",
+      "state": "Tamil Nadu"
     },
     "items": [
       {
-        "productId": "6762a1b4f1c2d3e4a5b60001",
-        "name": "FitCart Hex Rubber Dumbbell Pair (10 kg)",
-        "unitPrice": 59.99,
-        "quantity": 1,
-        "lineTotal": 59.99
+        "productId": "6762a1b4f1c2d3e4a5b60003",
+        "productName": "Heavy Fabric Resistance Bands (Set of 3)",
+        "unitPrice": 899,
+        "quantity": 2,
+        "lineTotal": 1798
       }
     ],
-    "subtotal": 59.99,
-    "shippingFee": 5.99,
-    "totalAmount": 65.98,
-    "paymentMethod": "Mock Card",
+    "subtotal": 1798,
+    "shippingFee": 99,
+    "totalAmount": 1897,
+    "paymentMethod": "mock",
     "paymentStatus": "Mock Paid",
     "orderStatus": "Confirmed",
     "createdAt": "2026-12-18T11:30:00.000Z"
@@ -244,69 +179,17 @@ Content-Type: application/json
 ```
 
 ### Error Status Codes
-- **`400 Bad Request`:** Empty cart, missing/invalid customer fields, invalid `productId`, or `quantity < 1`.
-- **`404 Not Found`:** One or more `productId` values do not exist in MongoDB.
-- **`409 Conflict`:** Requested `quantity` exceeds available product `stock`.
-- **`500 Internal Server Error`:** Database write or server error.
+- **`400 Bad Request`:** Empty cart, invalid customer/email/phone/PIN, invalid `productId`, zero/negative/fractional quantity, or unsafe keys.
+- **`404 Not Found`:** Requested `productId` does not exist.
+- **`409 Conflict`:** Insufficient product stock.
+- **`500 Internal Server Error`:** Unexpected write failure.
 
 ---
 
-## 5. Get Order by ID — `GET /api/orders/:id`
+## 5. Get Order Confirmation — `GET /api/orders/:id`
 
-- **Purpose:** Retrieve a persisted order confirmation by its MongoDB `_id` so the confirmation page remains accessible on reload.
+- **Purpose:** Retrieve a saved order confirmation by its MongoDB `_id` using a safe projection that returns product snapshots, `orderNumber`, totals, and statuses while avoiding exposure of private customer PII (`email`, `phone`, `address`, `pinCode`).
 - **HTTP Method:** `GET`
-- **Request Parameters (Path):**
-  - `id` *(required, string)* — Valid 24-character MongoDB ObjectId of the order.
-- **Validation Requirements:**
-  - `id` must be a valid MongoDB ObjectId format.
-
-### Example Request
-```http
-GET /api/orders/6762b2c8f1c2d3e4a5b69901 HTTP/1.1
-Host: localhost:5000
-```
-
-### Success Status Codes & Example Response
-- **`200 OK`**
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "6762b2c8f1c2d3e4a5b69901",
-    "orderNumber": "FC-20261218-4821",
-    "customer": {
-      "fullName": "Aarav Sharma",
-      "email": "aarav.sharma@example.com",
-      "phone": "+1 555-234-5678",
-      "shippingAddress": {
-        "street": "42 Maplewood Avenue",
-        "city": "Austin",
-        "state": "TX",
-        "postalCode": "78701",
-        "country": "USA"
-      }
-    },
-    "items": [
-      {
-        "productId": "6762a1b4f1c2d3e4a5b60001",
-        "name": "FitCart Hex Rubber Dumbbell Pair (10 kg)",
-        "unitPrice": 59.99,
-        "quantity": 1,
-        "lineTotal": 59.99
-      }
-    ],
-    "subtotal": 59.99,
-    "shippingFee": 5.99,
-    "totalAmount": 65.98,
-    "paymentMethod": "Mock Card",
-    "paymentStatus": "Mock Paid",
-    "orderStatus": "Confirmed",
-    "createdAt": "2026-12-18T11:30:00.000Z"
-  }
-}
-```
-
-### Error Status Codes
-- **`400 Bad Request`:** Malformed order `id`.
-- **`404 Not Found`:** Order not found.
-- **`500 Internal Server Error`:** Database read failure.
+- **Request Parameters (Path):** `id` *(required, 24-character MongoDB ObjectId)*.
+- **Success Status Code:** `200 OK`
+- **Error Status Codes:** `400 Bad Request` (malformed ID), `404 Not Found` (order not found).
