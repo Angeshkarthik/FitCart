@@ -126,7 +126,7 @@ export async function createMockOrder(
           stock: { $gte: entry.quantity },
         },
         { $inc: { stock: -entry.quantity } },
-        { new: true },
+        { returnDocument: 'after' },
       );
 
       if (!updated) {
