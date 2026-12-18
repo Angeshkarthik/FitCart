@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" fill="none">
+  <rect width="800" height="800" fill="#F3F4F6"/>
+  <defs>
+    <radialGradient id="sh" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="flask" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#18181B"/>
+      <stop offset="30%" stop-color="#3F3F46"/>
+      <stop offset="65%" stop-color="#18181B"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#E4E4E7"/>
+      <stop offset="50%" stop-color="#9CA3AF"/>
+      <stop offset="100%" stop-color="#52525B"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="400" cy="655" rx="130" ry="22" fill="url(#sh)"/>
+  <!-- Handle Loop -->
+  <path d="M365 112 C365 82, 435 82, 435 112" stroke="#18181B" stroke-width="14" fill="none"/>
+  <!-- Insulated Cap -->
+  <rect x="335" y="114" width="130" height="58" rx="10" fill="#18181B"/>
+  <rect x="342" y="172" width="116" height="22" fill="url(#rim)"/>
+  <!-- Shoulder & Cylinder Body -->
+  <path d="M342 194 C312 215, 294 242, 294 275 L294 615 C294 636, 310 648, 330 648 L470 648 C490 648, 506 636, 506 615 L506 275 C506 242, 488 215, 458 194 Z" fill="url(#flask)"/>
+  <!-- Brushed Steel Base -->
+  <path d="M294 602 L506 602 L506 615 C506 636, 490 648, 470 648 L330 648 C310 648, 294 636, 294 615 Z" fill="url(#rim)"/>
+</svg>

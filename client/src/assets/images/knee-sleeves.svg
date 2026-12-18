@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" fill="none">
+  <rect width="800" height="800" fill="#F3F4F6"/>
+  <defs>
+    <radialGradient id="sh" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="neo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#18181B"/>
+      <stop offset="35%" stop-color="#2E2E33"/>
+      <stop offset="70%" stop-color="#18181B"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="290" cy="605" rx="110" ry="22" fill="url(#sh)"/>
+  <ellipse cx="510" cy="605" rx="110" ry="22" fill="url(#sh)"/>
+  <!-- Left Sleeve -->
+  <g transform="translate(175,180)">
+    <path d="M25 25 L205 25 L192 405 L38 405 Z" fill="url(#neo)"/>
+    <ellipse cx="115" cy="25" rx="90" ry="18" fill="#27272A" stroke="#52525B" stroke-width="3"/>
+    <ellipse cx="115" cy="405" rx="77" ry="15" fill="#18181B" stroke="#3F3F46" stroke-width="3"/>
+    <path d="M62 28 L72 402 M168 28 L158 402" stroke="#3F3F46" stroke-width="3" stroke-dasharray="8 6"/>
+  </g>
+  <!-- Right Sleeve -->
+  <g transform="translate(395,180)">
+    <path d="M25 25 L205 25 L192 405 L38 405 Z" fill="url(#neo)"/>
+    <ellipse cx="115" cy="25" rx="90" ry="18" fill="#27272A" stroke="#52525B" stroke-width="3"/>
+    <ellipse cx="115" cy="405" rx="77" ry="15" fill="#18181B" stroke="#3F3F46" stroke-width="3"/>
+    <path d="M62 28 L72 402 M168 28 L158 402" stroke="#3F3F46" stroke-width="3" stroke-dasharray="8 6"/>
+  </g>
+</svg>

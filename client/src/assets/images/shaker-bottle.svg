@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" fill="none">
+  <rect width="800" height="800" fill="#F3F4F6"/>
+  <defs>
+    <radialGradient id="sh" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#27272A"/>
+      <stop offset="35%" stop-color="#3F3F46"/>
+      <stop offset="70%" stop-color="#18181B"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D4D4D8"/>
+      <stop offset="50%" stop-color="#9CA3AF"/>
+      <stop offset="100%" stop-color="#52525B"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="400" cy="645" rx="135" ry="22" fill="url(#sh)"/>
+  <!-- Carry Loop -->
+  <path d="M445 145 L495 145 C515 145, 515 215, 495 215 L455 215" stroke="#18181B" stroke-width="18" fill="none"/>
+  <!-- Spout & Lid -->
+  <rect x="330" y="128" width="60" height="44" rx="8" fill="#18181B"/>
+  <rect x="285" y="168" width="230" height="58" rx="14" fill="url(#cap)"/>
+  <rect x="280" y="218" width="240" height="30" rx="8" fill="#18181B"/>
+  <!-- Tapered Cup Body -->
+  <path d="M286 248 L514 248 L482 618 C480 632, 468 640, 452 640 L348 640 C332 640, 320 632, 318 618 Z" fill="url(#body)"/>
+  <!-- Measurement Markings -->
+  <g stroke="#71717A" stroke-width="3">
+    <line x1="335" y1="330" x2="365" y2="330"/>
+    <line x1="338" y1="385" x2="358" y2="385"/>
+    <line x1="341" y1="440" x2="371" y2="440"/>
+    <line x1="344" y1="495" x2="364" y2="495"/>
+    <line x1="347" y1="550" x2="377" y2="550"/>
+  </g>
+</svg>
