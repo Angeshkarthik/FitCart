@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Info, ShoppingBag } from 'lucide-react';
+import { ArrowLeft, Info, Loader2, ShoppingBag } from 'lucide-react';
 import { useCart } from '../hooks/useCart';
-import { createMockOrder } from '../services/mockOrderService';
+import { ApiError } from '../services/api';
+import { createOrder } from '../services/orderService';
 import type { CheckoutFormErrors, CheckoutFormValues, PaymentMethod } from '../types/cart';
 import { validateCheckoutForm } from '../utils/validation';
 import { OrderSummary } from '../components/OrderSummary';
@@ -19,8 +20,20 @@ const INITIAL_FORM: CheckoutFormValues = {
   paymentMethod: 'Mock Card',
 };
 
+const BACKEND_FIELD_MAP: Record<string, keyof CheckoutFormValues> = {
+  'customer.fullName': 'fullName',
+  'customer.email': 'email',
+  'customer.phone': 'phone',
+  'customer.address': 'street',
+  'customer.street': 'street',
+  'customer.city': 'city',
+  'customer.state': 'state',
+  'customer.pinCode': 'pinCode',
+  paymentMethod: 'paymentMethod',
+};
+
 export function Checkout() {
-  const { items, totals, clearCart } = useCart();
+  const { items, totals, clearCart, syncCartWithCatalog } = useCart();
   const navigate = useNavigate();
 
   const [formValues, setFormValues] = useState<CheckoutFormValues>(INITIAL_FORM);
@@ -67,6 +80,7 @@ export function Checkout() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setSubmitError(null);
 
     const validationErrors = validateCheckoutForm(formValues);
@@ -77,15 +91,38 @@ export function Checkout() {
 
     setIsSubmitting(true);
     try {
-      const order = await createMockOrder(items, formValues);
+      const order = await createOrder(items, formValues);
       clearCart();
-      navigate(`/order-confirmation/${encodeURIComponent(order.orderReference)}`, {
+      navigate(`/order-confirmation/${encodeURIComponent(order._id)}`, {
         state: { order },
       });
     } catch (err) {
-      setSubmitError(
-        err instanceof Error ? err.message : 'Unable to complete demo checkout.',
-      );
+      if (err instanceof ApiError) {
+        if (err.errors && err.errors.length > 0) {
+          const mappedErrors: CheckoutFormErrors = {};
+          for (const fieldErr of err.errors) {
+            const targetField = BACKEND_FIELD_MAP[fieldErr.field];
+            if (targetField) {
+              mappedErrors[targetField] = fieldErr.message;
+            }
+          }
+          if (Object.keys(mappedErrors).length > 0) {
+            setErrors((prev) => ({ ...prev, ...mappedErrors }));
+          }
+        }
+
+        if (err.status === 409) {
+          void syncCartWithCatalog();
+        }
+
+        setSubmitError(err.message);
+      } else {
+        setSubmitError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to complete checkout. Your bag items have been preserved.',
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -110,19 +147,20 @@ export function Checkout() {
 
       <div className="mt-4 border-b border-neutral-200 pb-6">
         <p className="text-xs font-bold tracking-widest text-neutral-500 uppercase">
-          Demo Checkout (Phase 2 Frontend Simulation)
+          Guest Checkout
         </p>
         <h1 className="mt-1 font-display text-4xl font-extrabold tracking-tight text-neutral-950 uppercase sm:text-5xl">
           Checkout
         </h1>
       </div>
 
-      {/* Demo Notice */}
+      {/* Simulated Payment & Delivery Notice */}
       <div className="mt-6 flex items-start gap-3 border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs text-neutral-700 sm:text-sm">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-neutral-950" />
         <p>
-          <strong>Demo Checkout Only:</strong> No real payment is processed and orders are
-          simulated locally in your browser during Phase 2 without a backend database.
+          <strong>Mock Payment &amp; Delivery:</strong> Final prices and stock are verified by
+          the FitCart server and orders are saved in MongoDB. Payment and delivery flows remain
+          simulated—no real card charges occur.
         </p>
       </div>
 
@@ -357,17 +395,27 @@ export function Checkout() {
             </div>
 
             {submitError && (
-              <p className="mb-4 text-xs font-medium text-red-600" role="alert">
+              <div
+                role="alert"
+                className="mb-4 border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+              >
                 {submitError}
-              </p>
+              </div>
             )}
 
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full bg-neutral-950 px-6 py-3.5 text-xs font-bold tracking-widest text-white uppercase transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:bg-neutral-400"
+              className="flex w-full items-center justify-center gap-2 bg-neutral-950 px-6 py-3.5 text-xs font-bold tracking-widest text-white uppercase transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:bg-neutral-400"
             >
-              {isSubmitting ? 'Processing Demo Order...' : 'Place Order'}
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Submitting Order...
+                </>
+              ) : (
+                'Place Order'
+              )}
             </button>
           </OrderSummary>
         </div>
