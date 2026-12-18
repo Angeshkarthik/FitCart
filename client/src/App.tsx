@@ -31,7 +31,7 @@ export function AppRoutes() {
           <Route path="/products/:id" element={<ProductDetails />} />
           <Route path="/cart" element={<Cart />} />
           <Route path="/checkout" element={<Checkout />} />
-          <Route path="/order-confirmation/:orderRef" element={<OrderConfirmation />} />
+          <Route path="/order-confirmation/:orderId" element={<OrderConfirmation />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>

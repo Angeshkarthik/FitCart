@@ -1,30 +1,125 @@
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Info } from 'lucide-react';
-import { getStoredDemoOrder } from '../services/mockOrderService';
-import type { MockOrder } from '../types/cart';
+import { ArrowRight, CheckCircle2, Info, RefreshCw } from 'lucide-react';
+import { ApiError } from '../services/api';
+import { getOrderById } from '../services/orderService';
+import type { OrderConfirmationData } from '../types/cart';
 import { formatCurrency } from '../utils/formatCurrency';
-import { PRODUCT_FALLBACK_IMAGE } from '../data/products';
 
 interface LocationState {
-  order?: MockOrder;
+  order?: OrderConfirmationData;
 }
 
 export function OrderConfirmation() {
-  const { orderRef } = useParams<{ orderRef: string }>();
+  const { orderId } = useParams<{ orderId: string }>();
   const location = useLocation();
   const state = location.state as LocationState | null;
 
-  const order =
-    state?.order ?? (orderRef ? getStoredDemoOrder(decodeURIComponent(orderRef)) : null);
+  const [order, setOrder] = useState<OrderConfirmationData | null>(state?.order ?? null);
+  const [isLoading, setIsLoading] = useState(!state?.order);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  if (!order) {
+  const loadOrder = useCallback(async (id: string, signal?: AbortSignal) => {
+    setIsLoading(true);
+    setNotFound(false);
+    setError(null);
+
+    try {
+      const fetched = await getOrderById(id, signal);
+      if (!signal?.aborted) {
+        setOrder(fetched);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (err instanceof ApiError && (err.status === 400 || err.status === 404)) {
+        setNotFound(true);
+        setOrder(null);
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to retrieve your order confirmation.',
+        );
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (state?.order && state.order._id === orderId) {
+      setOrder(state.order);
+      setIsLoading(false);
+      return;
+    }
+
+    if (!orderId) {
+      setNotFound(true);
+      setIsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    void loadOrder(orderId, controller.signal);
+    return () => controller.abort();
+  }, [orderId, state?.order, loadOrder]);
+
+  if (isLoading) {
+    return (
+      <div
+        aria-label="Loading order confirmation"
+        className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8"
+      >
+        <div className="space-y-4 border border-neutral-200 bg-neutral-50 p-8">
+          <div className="h-6 w-44 animate-pulse bg-neutral-200" />
+          <div className="h-10 w-2/3 animate-pulse bg-neutral-200" />
+          <div className="h-20 w-full animate-pulse bg-neutral-200" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6 lg:px-8">
         <h1 className="font-display text-4xl font-extrabold text-neutral-950 uppercase">
-          Demo Order Not Found
+          Unable to Load Order
+        </h1>
+        <p className="mt-3 text-sm text-neutral-600">{error}</p>
+        <div className="mt-8 flex flex-wrap justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => orderId && void loadOrder(orderId)}
+            className="inline-flex items-center gap-2 bg-neutral-950 px-6 py-3 text-xs font-bold tracking-widest text-white uppercase transition-colors hover:bg-neutral-800"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Retry
+          </button>
+          <Link
+            to="/products"
+            className="inline-flex items-center gap-2 border border-neutral-300 bg-white px-6 py-3 text-xs font-bold tracking-widest text-neutral-950 uppercase hover:border-neutral-950"
+          >
+            Continue Shopping
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (notFound || !order) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6 lg:px-8">
+        <p className="text-xs font-bold tracking-widest text-neutral-500 uppercase">
+          Order Unavailable
+        </p>
+        <h1 className="mt-2 font-display text-4xl font-extrabold text-neutral-950 uppercase">
+          Order Not Found
         </h1>
         <p className="mt-3 text-sm text-neutral-600">
-          This demo confirmation reference could not be found in your current browser session.
+          The requested order reference is invalid or could not be found.
         </p>
         <Link
           to="/products"
@@ -45,14 +140,14 @@ export function OrderConfirmation() {
           <CheckCircle2 className="h-9 w-9 shrink-0 text-neutral-950" />
           <div>
             <span className="inline-block bg-neutral-950 px-2.5 py-1 text-[10px] font-bold tracking-widest text-white uppercase">
-              Demo Order — Not Saved to Database
+              Mock Payment &amp; Delivery Flow
             </span>
             <h1 className="mt-3 font-display text-3xl font-extrabold tracking-tight text-neutral-950 uppercase sm:text-4xl">
-              Thank You! Demo Order Confirmed
+              Order Confirmed
             </h1>
             <p className="mt-2 text-sm text-neutral-600">
-              Your simulated FitCart order has been created locally. A confirmation summary is
-              shown below.
+              Your order has been verified and saved. Keep your order number below for
+              reference.
             </p>
           </div>
         </div>
@@ -61,38 +156,39 @@ export function OrderConfirmation() {
         <div className="mt-6 grid grid-cols-1 gap-4 border-t border-neutral-200 pt-6 sm:grid-cols-3">
           <div>
             <p className="text-[11px] font-bold tracking-wider text-neutral-500 uppercase">
-              Mock Order Reference
+              Order Number
             </p>
             <p className="mt-1 font-mono text-sm font-bold text-neutral-950">
-              {order.orderReference}
+              {order.orderNumber}
             </p>
           </div>
           <div>
             <p className="text-[11px] font-bold tracking-wider text-neutral-500 uppercase">
-              Demo Order Status
+              Order Status
             </p>
             <p className="mt-1 text-sm font-semibold text-neutral-950">{order.orderStatus}</p>
           </div>
           <div>
             <p className="text-[11px] font-bold tracking-wider text-neutral-500 uppercase">
-              Payment Mode
+              Payment Status
             </p>
-            <p className="mt-1 text-sm font-semibold text-neutral-950">{order.paymentStatus}</p>
+            <p className="mt-1 text-sm font-semibold text-neutral-950">
+              {order.paymentStatus}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* Notice */}
+      {/* Simulated Payment/Delivery Notice */}
       <div className="mt-6 flex items-start gap-3 border border-neutral-200 bg-white px-4 py-3 text-xs text-neutral-600">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-neutral-950" />
         <p>
-          Phase 2 Notice: This confirmation is generated client-side using{' '}
-          <code>mockOrderService</code>. Backend API persistence with MongoDB will be wired in
-          later phases.
+          Simulated Payment &amp; Delivery: Your order totals were calculated on the FitCart
+          server and saved to MongoDB. No real payment was charged.
         </p>
       </div>
 
-      {/* Ordered Items + Customer Info */}
+      {/* Ordered Items + Safe Customer Summary */}
       <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
         <div className="border border-neutral-200 bg-white p-6 md:col-span-2">
           <h2 className="font-display text-2xl font-bold tracking-tight text-neutral-950 uppercase">
@@ -100,22 +196,17 @@ export function OrderConfirmation() {
           </h2>
           <div className="mt-4 divide-y divide-neutral-200">
             {order.items.map((item) => (
-              <div key={item.productId} className="flex items-center justify-between gap-4 py-4">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={item.imageUrl}
-                    alt={item.name}
-                    onError={(e) => {
-                      e.currentTarget.src = PRODUCT_FALLBACK_IMAGE;
-                    }}
-                    className="h-14 w-14 border border-neutral-200 bg-neutral-100 object-cover"
-                  />
-                  <div>
-                    <p className="text-sm font-semibold text-neutral-950">{item.name}</p>
-                    <p className="text-xs text-neutral-500">
-                      {formatCurrency(item.unitPrice)} × {item.quantity}
-                    </p>
-                  </div>
+              <div
+                key={item.productId}
+                className="flex items-center justify-between gap-4 py-4"
+              >
+                <div>
+                  <p className="text-sm font-semibold text-neutral-950">
+                    {item.productName}
+                  </p>
+                  <p className="text-xs text-neutral-500">
+                    {formatCurrency(item.unitPrice)} × {item.quantity}
+                  </p>
                 </div>
                 <span className="text-sm font-bold text-neutral-950 tabular-nums">
                   {formatCurrency(item.lineTotal)}
@@ -132,9 +223,9 @@ export function OrderConfirmation() {
               </dd>
             </div>
             <div className="flex justify-between text-neutral-600">
-              <dt>Delivery</dt>
+              <dt>Shipping Fee</dt>
               <dd className="font-medium text-neutral-950 tabular-nums">
-                {order.deliveryCharge === 0 ? 'FREE' : formatCurrency(order.deliveryCharge)}
+                {order.shippingFee === 0 ? 'FREE' : formatCurrency(order.shippingFee)}
               </dd>
             </div>
             <div className="flex justify-between border-t border-neutral-200 pt-2 text-base font-bold text-neutral-950">
@@ -146,16 +237,16 @@ export function OrderConfirmation() {
 
         <div className="border border-neutral-200 bg-white p-6">
           <h2 className="font-display text-2xl font-bold tracking-tight text-neutral-950 uppercase">
-            Delivery Details
+            Recipient Summary
           </h2>
           <div className="mt-4 space-y-2 text-sm text-neutral-700">
             <p className="font-semibold text-neutral-950">{order.customer.fullName}</p>
-            <p>{order.customer.email}</p>
-            <p>{order.customer.phone}</p>
-            <p className="pt-2">
-              {order.customer.street}
-              <br />
-              {order.customer.city}, {order.customer.state} — {order.customer.pinCode}
+            <p>
+              {order.customer.city}, {order.customer.state}
+            </p>
+            <p className="pt-2 text-xs text-neutral-500">
+              Private contact and street address details are hidden on confirmation links for
+              privacy protection.
             </p>
           </div>
         </div>
