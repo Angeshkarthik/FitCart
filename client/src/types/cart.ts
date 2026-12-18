@@ -29,25 +29,28 @@ export interface CheckoutFormValues {
 
 export type CheckoutFormErrors = Partial<Record<keyof CheckoutFormValues, string>>;
 
-export interface MockOrderItem {
+export interface OrderItemSnapshot {
   productId: string;
-  name: string;
+  productName: string;
   unitPrice: number;
   quantity: number;
   lineTotal: number;
-  imageUrl: string;
 }
 
-export interface MockOrder {
-  orderReference: string;
-  isDemoOrder: true;
-  customer: CheckoutFormValues;
-  items: MockOrderItem[];
+export interface OrderConfirmationData {
+  _id: string;
+  orderNumber: string;
+  customer: {
+    fullName: string;
+    city: string;
+    state: string;
+  };
+  items: OrderItemSnapshot[];
   subtotal: number;
-  deliveryCharge: number;
+  shippingFee: number;
   totalAmount: number;
-  paymentMethod: PaymentMethod;
+  paymentMethod: string;
   paymentStatus: string;
   orderStatus: string;
-  createdAt: string;
+  createdAt?: string;
 }

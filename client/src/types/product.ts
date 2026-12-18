@@ -10,12 +10,14 @@ export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
 
 export interface Product {
   id: string;
+  sku?: string;
   name: string;
   slug: string;
   description: string;
   price: number;
   category: ProductCategory;
   imageUrl: string;
+  imageKey?: string;
   stock: number;
   featured: boolean;
   brand: string;
