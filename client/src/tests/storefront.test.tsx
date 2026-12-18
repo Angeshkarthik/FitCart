@@ -1,11 +1,13 @@
 import '@testing-library/jest-dom/vitest';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { CartProvider } from '../context/CartContext';
 import { Navbar } from '../components/Navbar';
+import { Home } from '../pages/Home';
 import { Products } from '../pages/Products';
+import { ProductDetails } from '../pages/ProductDetails';
 import { Cart } from '../pages/Cart';
 import { Checkout } from '../pages/Checkout';
 import { OrderConfirmation } from '../pages/OrderConfirmation';
@@ -16,7 +18,9 @@ function renderWithRouter(initialEntries: string[]) {
       <CartProvider>
         <Navbar />
         <Routes>
+          <Route path="/" element={<Home />} />
           <Route path="/products" element={<Products />} />
+          <Route path="/products/:id" element={<ProductDetails />} />
           <Route path="/cart" element={<Cart />} />
           <Route path="/checkout" element={<Checkout />} />
           <Route
@@ -33,6 +37,15 @@ describe('FitCart storefront flows', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+  });
+
+  it('renders Home hero, 5 categories, and featured products', () => {
+    renderWithRouter(['/']);
+    expect(
+      screen.getByRole('heading', { name: /BUILT FOR THE GRIND\./i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Shop by Category')).toBeInTheDocument();
+    expect(screen.getByText('Featured Equipment')).toBeInTheDocument();
   });
 
   it('supports combined search, category filtering, sorting, and clearing filters on /products', async () => {
@@ -58,6 +71,31 @@ describe('FitCart storefront flows', () => {
     expect(screen.getByTestId('product-count')).toHaveTextContent(
       'Showing 20 of 20 products',
     );
+  });
+
+  it('handles product details, out-of-stock state, and invalid product IDs', async () => {
+    const user = userEvent.setup();
+    renderWithRouter(['/products/fc-str-001']);
+
+    expect(
+      screen.getByRole('heading', { name: /FitCart Pro Adjustable Dumbbells/i }),
+    ).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: /Add to Cart/i })[0]);
+    expect(screen.getByTestId('cart-count-badge')).toHaveTextContent('1');
+
+    // Out-of-stock item disables Add to Cart
+    cleanup();
+    renderWithRouter(['/products/fc-rec-013']);
+    expect(
+      screen.getByRole('button', { name: /Out of Stock/i }),
+    ).toBeDisabled();
+
+    // Invalid product ID renders friendly 404 state
+    cleanup();
+    renderWithRouter(['/products/invalid-product-id']);
+    expect(
+      screen.getByRole('heading', { name: /We couldn't find that equipment/i }),
+    ).toBeInTheDocument();
   });
 
   it('updates dynamic cart badge without creating duplicate rows and updates totals on /cart', async () => {
@@ -92,11 +130,9 @@ describe('FitCart storefront flows', () => {
     await user.click(screen.getByLabelText(/Shopping bag with 1 items/i));
     await user.click(screen.getByRole('link', { name: /Proceed to Checkout/i }));
 
-    // Submitting blank form triggers inline validation
     await user.click(screen.getByRole('button', { name: /Place Order/i }));
     expect(screen.getByText('Full name is required.')).toBeInTheDocument();
 
-    // Fill valid Indian checkout details
     await user.type(screen.getByLabelText(/Full Name/i), 'Aarav Sharma');
     await user.type(screen.getByLabelText(/Email Address/i), 'aarav@example.com');
     await user.type(screen.getByLabelText(/Phone Number/i), '9876543210');
