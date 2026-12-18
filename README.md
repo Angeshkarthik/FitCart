@@ -1,140 +1,77 @@
 # FitCart
 
-**FitCart** is an e-commerce web application for browsing and purchasing gym and fitness accessories—including dumbbells, kettlebells, resistance bands, lifting belts, gym gloves, recovery tools, yoga gear, gym bags, and hydration bottles. Built as an academic assignment demonstrating AI-Assisted E-Commerce Website Development ("White Coding").
+**FitCart** is a full-stack e-commerce web application for browsing and purchasing gym and fitness accessories—including dumbbells, kettlebells, resistance bands, lifting belts, gym gloves, recovery tools, yoga gear, gym bags, and hydration bottles. Built as an academic assignment demonstrating AI-Assisted E-Commerce Website Development ("White Coding").
 
 ---
 
 ## Project Objectives
-- Build an end-to-end, responsive e-commerce MVP with a clean separation between frontend, backend, and database layers.
-- Implement reliable cart management (no duplicate rows, stock-aware quantities, dynamic totals) and validated mock checkout.
-- Enforce server-side price calculation, stock validation, and MongoDB persistence via a REST API.
+- Build an end-to-end, responsive e-commerce MVP with a clean separation between React frontend, Express REST API, and MongoDB database.
+- Implement reliable cart management (no duplicate rows, stock-aware quantities, dynamic totals, safe `localStorage` migration) and validated guest checkout.
+- Enforce server-side price calculation, atomic stock verification, and MongoDB persistence.
 - Practice structured documentation, automated testing, and transparent AI usage logging.
 
 ---
 
-## Implemented & Planned Features
-- **Phase 2 (Frontend Complete with Mock Data):**
-  - Athletic, Gymshark-inspired responsive storefront UI (`Home`, `Products`, `ProductDetails`, `Cart`, `Checkout`, `OrderConfirmation`, `NotFound`)
-  - 20-product catalog across 5 fitness categories priced in Indian Rupees (`₹`)
-  - Combined case-insensitive product search, category filtering, and price sorting
-  - Context API + `localStorage` shopping cart preventing duplicate rows and enforcing `1 <= quantity <= stock`
-  - Validated guest demo checkout (`Mock Card` / `Cash on Delivery`) and 18 passing Vitest + RTL tests
-- **Phase 3 (Backend & Database Complete):**
-  - Node.js + Express.js + TypeScript REST API (`GET /api/health`, `GET /api/products`, `GET /api/products/:id`, `POST /api/orders`, `GET /api/orders/:id`)
-  - MongoDB + Mongoose `Product` and `Order` schemas with idempotent seeding of all 20 products (`npm run seed`)
-  - Server-side integer paise price & delivery calculations (`₹1,999+` free, `₹99` below), Zod validation, NoSQL operator protection, atomic stock updates with rollback, and PII-safe order responses
-  - 19 passing Vitest + Supertest tests against isolated `fitcart_test` DB + importable Postman collection (`docs/FitCart-API.postman_collection.json`)
-- **Phase 4 (Pending):**
-  - Full-stack integration connecting React frontend to the Express + MongoDB backend.
+## Implemented Features (Phases 1–4)
+- **Phase 1 (Planning & Architecture):** Product brief, user stories, acceptance criteria, system architecture with Mermaid diagrams, database design, and REST API design.
+- **Phase 2 (Frontend UI & UX):** Gymshark-inspired responsive storefront (`Home`, `Products`, `ProductDetails`, `Cart`, `Checkout`, `OrderConfirmation`, `NotFound`), 20 products across 5 categories priced in Indian Rupees (`₹`), local studio assets, and Indian phone/PIN validation.
+- **Phase 3 (Backend & Database):** Node.js + Express + TypeScript REST API, MongoDB + Mongoose `Product` & `Order` schemas, idempotent 20-product seeder (`npm run seed`), integer paise pricing (`₹1,999+` free delivery, `₹99` below), Zod validation, atomic stock updates with rollback, and Postman collection.
+- **Phase 4 (Full-Stack Integration):**
+  - Centralized `fetch` API service layer (`client/src/services/api.ts`, `productService.ts`, `orderService.ts`) configured via `VITE_API_BASE_URL`
+  - Live MongoDB catalog powering Home, Products (debounced search + category + sort + `AbortController`), and Product Details
+  - Backend image-key-to-local-asset mapper (`client/src/utils/productImages.ts`)
+  - `CartContext` synchronization with live stock/price reconciliation and Phase 2 SKU migration
+  - Real `POST /api/orders` checkout and persisted `GET /api/orders/:id` order confirmation
+  - `38` total automated tests passing (`19` frontend + `19` backend)
 
 *(Real payment gateways, user authentication, and admin dashboards are intentionally excluded from the MVP.)*
 
 ---
 
 ## Technology Stack
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, React Router v7, Lucide React, Vitest, React Testing Library
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, React Router v7, Lucide React
 - **Backend:** Node.js, Express.js, TypeScript, Mongoose, Zod, dotenv, cors, tsx
 - **Database:** MongoDB (`v8.2.6` local server)
-- **Testing & Quality:** Vitest, Supertest, ESLint, Postman
+- **Testing & Quality:** Vitest, React Testing Library, Supertest, ESLint, Postman
 - **Version Control:** Git + GitHub
 
 ---
 
-## Folder Structure
-```text
-FitCart/
-├── client/
-│   └── src/
-│       ├── assets/images/   # Local product photos, SVG illustrations, hero & promo banners
-│       ├── components/      # Navbar, Footer, ProductCard, CategoryCard, QuantitySelector, OrderSummary
-│       ├── context/         # CartContext & cartContextInstance
-│       ├── data/            # 20-product mock catalog (Phase 2)
-│       ├── hooks/           # useCart custom hook
-│       ├── pages/           # Storefront pages
-│       ├── services/        # mockOrderService.ts
-│       ├── tests/           # Vitest & React Testing Library specs
-│       ├── types/           # TypeScript interfaces
-│       └── utils/           # cartUtils.ts, formatCurrency.ts, validation.ts
-├── server/
-│   ├── src/
-│   │   ├── config/          # env.ts, db.ts
-│   │   ├── controllers/     # healthController, productController, orderController
-│   │   ├── data/            # seedCatalog.ts (20 products)
-│   │   ├── middleware/      # validateRequest, notFound, errorHandler
-│   │   ├── models/          # Product.ts, Order.ts
-│   │   ├── routes/          # healthRoutes, productRoutes, orderRoutes
-│   │   ├── scripts/         # seedProducts.ts
-│   │   ├── services/        # productService, orderService
-│   │   ├── tests/           # Vitest & Supertest specs
-│   │   ├── utils/           # calculateTotals.ts, generateOrderNumber.ts, AppError.ts
-│   │   ├── validators/      # productValidator.ts, orderValidator.ts
-│   │   ├── app.ts
-│   │   └── server.ts
-│   └── .env.example
-├── docs/
-│   ├── ACCEPTANCE_CRITERIA.md
-│   ├── AI_USAGE_LOG.md
-│   ├── API_DESIGN.md
-│   ├── API_TEST_REPORT.md
-│   ├── ARCHITECTURE.md
-│   ├── BACKEND_IMPLEMENTATION.md
-│   ├── DATABASE_DESIGN.md
-│   ├── FRONTEND_IMPLEMENTATION.md
-│   ├── FitCart-API.postman_collection.json
-│   ├── PRODUCT_BRIEF.md
-│   └── USER_STORIES.md
-├── .env.example
-├── .gitignore
-└── README.md
-```
+## Running the Complete Application Locally
 
----
-
-## Running Locally
-
-### 1. Backend (`server/`)
-Ensure the local MongoDB service is running (`mongodb://127.0.0.1:27017`). Create `server/.env` from `server/.env.example` if not already present:
+### 1. Start MongoDB & Backend (`server/`)
+Ensure the local Windows `MongoDB` service is running (`mongodb://127.0.0.1:27017`). Create `server/.env` from `server/.env.example` if not present (`PORT=5000`, `NODE_ENV=development`, `MONGODB_URI=mongodb://127.0.0.1:27017/fitcart`, `CLIENT_URL=http://localhost:5173`):
 ```powershell
 cd server
 npm install
 npm run seed
 npm run dev
 ```
-Other backend scripts inside `server/`:
-- `npm test` — run Vitest + Supertest tests against `fitcart_test`
-- `npm run lint` — run ESLint
-- `npm run build` — compile TypeScript into `server/dist/`
-- `npm start` — run compiled `dist/server.js`
 
-### 2. Frontend (`client/`)
+### 2. Start Frontend (`client/`)
+Create `client/.env.local` from `client/.env.example` (`VITE_API_BASE_URL=http://localhost:5000/api`):
 ```powershell
 cd client
 npm install
 npm run dev
 ```
-Other frontend scripts inside `client/`:
-- `npm test` — run Vitest + React Testing Library tests
-- `npm run lint` — run ESLint
-- `npm run build` — build production bundle into `client/dist/`
+Open `http://localhost:5173` in your browser while the backend runs on `http://localhost:5000`.
 
-### 3. Testing with Postman
-1. Start the backend server (`cd server` -> `npm run dev`).
-2. Open Postman and click **Import** -> select `docs/FitCart-API.postman_collection.json`.
-3. Verify the collection variable `baseUrl` is `http://localhost:5000`.
-4. Run **1. Health Check**, then **2. Get All Products** (this automatically populates `productId`), then **6. Get Product by ID**, **7. Create Valid Mock Order** (automatically populates `orderId`), and **8. Retrieve Order Confirmation**.
+### 3. Automated Checks (Both Directories)
+Inside `client/` and `server/`:
+```powershell
+npm run lint
+npm test
+npm run build
+```
 
----
-
-## Prerequisites
-- **Node.js** (v18+ recommended; verified `v24.14.0` on host)
-- **npm** (verified `11.9.0` on host)
-- **Git** (verified `2.52.0.windows.1` on host)
-- **MongoDB** (verified MongoDB Server `v8.2.6` running as a Windows service)
+### 4. Testing with Postman
+Import `docs/FitCart-API.postman_collection.json` in Postman, verify `baseUrl` is `http://localhost:5000`, and run requests sequentially from **1. Health Check**.
 
 ---
 
 ## Current Development Status
-- **Step 1 — Environment and Project Setup:** Completed
 - **Phase 1 — Requirements and Planning:** Completed
-- **Phase 2 — UI and Frontend Foundation:** Completed on `feature/phase-2-frontend-ui`
-- **Phase 3 — Backend and Database Development:** Completed on `feature/phase-3-backend` (awaiting review before Phase 4 full-stack integration)
+- **Phase 2 — UI and Frontend Foundation:** Completed
+- **Phase 3 — Backend and Database Development:** Completed
+- **Phase 4 — Frontend and Backend Integration:** Completed on `feature/phase-4-integration` (awaiting review before Phase 5)

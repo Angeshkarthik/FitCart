@@ -1,19 +1,19 @@
 # FitCart — System Architecture
 
 ## 1. High-Level System Architecture
-FitCart uses a **three-tier client-server architecture** designed for simplicity, maintainability, and clear separation of responsibilities:
+FitCart uses a **three-tier client-server architecture** separating presentation, business logic, and data persistence:
 
-1. **Presentation Layer (Frontend):** A Single-Page Application (SPA) built with **React + TypeScript + Vite**. It renders the storefront UI, manages client-side cart state, validates form inputs, and sends HTTP requests to the backend API.
-2. **Application Layer (Backend):** A RESTful API built with **Node.js + Express.js**. It receives requests, validates payloads, executes business logic (stock verification, server-side price calculation, unique order ID generation), and handles errors cleanly.
-3. **Data Layer (Database):** **MongoDB** paired with **Mongoose** ODM, persisting product catalog records and customer order records.
+1. **Presentation Layer (Frontend — `client/`):** A Single-Page Application built with **React + TypeScript + Vite + Tailwind CSS**. It renders the storefront UI, manages cart state (`CartContext` + `localStorage`), validates forms, and communicates with the backend through a centralized API service layer (`services/api.ts`, `productService.ts`, `orderService.ts`).
+2. **Application Layer (Backend — `server/`):** A RESTful API built with **Node.js + Express.js + TypeScript + Zod**. It validates inputs, escapes search queries, fetches authoritative prices from MongoDB, computes totals in integer paise, updates stock atomically with rollback compensation, and protects customer PII on order retrieval.
+3. **Data Layer (Database):** **MongoDB** paired with **Mongoose** ODM (`fitcart` for development, `fitcart_test` for isolated API testing).
 
 ```mermaid
 flowchart LR
-    U["Shopper Browser"] -->|"HTTPS / UI Interaction"| FE["Frontend: React + TypeScript + Vite"]
-    FE -->|"REST JSON Requests (fetch / axios)"| API["Backend: Node.js + Express.js REST API"]
-    API -->|"Mongoose ODM Queries"| DB[("Database: MongoDB")]
+    U["Shopper Browser"] -->|"UI Interaction (:5173)"| FE["Frontend: React + TypeScript + Vite"]
+    FE -->|"REST JSON (VITE_API_BASE_URL :5000/api)"| API["Backend: Node.js + Express.js REST API"]
+    API -->|"Mongoose ODM Queries"| DB[("Database: MongoDB (fitcart)")]
     DB -->|"Documents (Products & Orders)"| API
-    API -->|"JSON Responses & Status Codes"| FE
+    API -->|"JSON Envelope & Status Codes"| FE
 ```
 
 ---
@@ -21,45 +21,49 @@ flowchart LR
 ## 2. Frontend Architecture
 The frontend lives inside `client/src/` and follows a modular component-based architecture:
 
-- **Pages (`pages/`):** Top-level route views (`HomePage`, `ProductDetailsPage`, `CartPage`, `CheckoutPage`, `OrderConfirmationPage`).
-- **Components (`components/`):** Reusable UI building blocks (`Navbar`, `ProductCard`, `SearchBar`, `CategoryFilter`, `CartItemRow`, `OrderSummary`).
+- **Pages (`pages/`):** `Home`, `Products`, `ProductDetails`, `Cart`, `Checkout`, `OrderConfirmation`, `NotFound`.
+- **Components (`components/`):** `Navbar`, `Footer`, `ProductCard`, `CategoryCard`, `QuantitySelector`, `OrderSummary`.
 - **State Management (`context/` & `hooks/`):**
-  - `CartContext` manages cart items, prevents duplicate product rows, enforces quantity bounds (`1 <= qty <= stock`), and calculates live UI counts and subtotals.
-  - Custom hooks (e.g., `useProducts`, `useCart`) encapsulate data fetching and cart access cleanly.
-- **API Client (`services/`):** Centralizes HTTP calls to `/api/products` and `/api/orders` using `VITE_API_BASE_URL`.
-- **Types & Utilities (`types/`, `utils/`):** Shared TypeScript interfaces (`Product`, `CartItem`, `Order`) and currency/validation helpers.
+  - `CartContext` + `useCart` manage cart items, persist to `localStorage`, reconcile Phase 2 SKUs or stale prices/stock against `GET /api/products`, and enforce `1 <= qty <= stock`.
+- **API Service Layer (`services/`):**
+  - `api.ts`: Centralized `fetch` wrapper with timeout, abort-signal cancellation, and structured `ApiError` handling.
+  - `productService.ts`: Fetches and maps MongoDB products (`_id` -> `id`, `image` key -> Vite-bundled asset URL).
+  - `orderService.ts`: Submits checkout payloads (`POST /api/orders`) and fetches persisted confirmations (`GET /api/orders/:id`).
+- **Types & Utilities (`types/`, `utils/`):** TypeScript interfaces, `cartUtils.ts`, `formatCurrency.ts`, `validation.ts`, and `productImages.ts`.
 
 ---
 
 ## 3. Backend Architecture
-The backend lives inside `server/src/` and follows a **layered MVC / Service pattern**:
+The backend lives inside `server/src/` and follows a **layered architecture**:
 
-1. **Routes (`routes/`):** Maps HTTP methods and URL paths (e.g., `GET /api/products`, `POST /api/orders`) to controller functions.
-2. **Middleware (`middleware/`):** Handles cross-cutting concerns such as JSON parsing, CORS, request logging, input validation, 404 handling, and centralized error formatting.
-3. **Controllers (`controllers/`):** Parses request parameters/body, calls the appropriate service, and returns structured JSON responses with appropriate HTTP status codes.
-4. **Services (`services/`):** Contains core business rules—such as fetching authoritative product prices from MongoDB, checking stock availability, calculating subtotals/shipping/totals, and generating unique `orderNumber` strings.
-5. **Models (`models/`):** Defines Mongoose schemas (`Product`, `Order`) with field types, defaults, and validation rules.
-6. **Configuration (`config/`):** Loads environment variables and establishes the MongoDB connection.
+1. **Routes (`routes/`):** Maps `/api/health`, `/api/products`, and `/api/orders` to validation middleware and controllers.
+2. **Validators & Middleware (`validators/`, `middleware/`):** Zod validation (`productValidator`, `orderValidator`), NoSQL `$` operator blocking (`validateRequest`), `notFound` (`404`), and centralized `errorHandler`.
+3. **Controllers (`controllers/`):** Thin HTTP adapters returning standardized JSON envelopes.
+4. **Services (`services/`):** Business rules—regex-escaped search/filter/sort (`productService`), duplicate `productId` merging, integer paise calculations, atomic stock updates with rollback, and safe order projections (`orderService`).
+5. **Models (`models/`):** Mongoose `Product` and `Order` schemas with indexes and timestamps.
+6. **Configuration & Seeding (`config/`, `scripts/`):** Zod-validated environment config (`env.ts`), Mongoose connection (`db.ts`), and idempotent 20-product seeder (`seedProducts.ts`).
 
 ---
 
 ## 4. Database Architecture
-FitCart stores data in two primary MongoDB collections:
+FitCart stores data in two MongoDB collections:
 
-- **`products`:** Stores the fitness accessory catalog (`name`, `slug`, `description`, `price`, `category`, `imageUrl`, `stock`, `brand`, `specifications`, `isActive`).
-- **`orders`:** Stores completed mock orders, embedding customer/shipping details and an array of purchased line items. Each line item references `products._id` (`productId`) while also saving a **snapshot** of `name` and `unitPrice` at the time of purchase so historical orders remain accurate even if a product's price changes later.
+- **`products`:** `sku`, `name`, `slug`, `description`, `price` (INR), `category`, `image` (stable asset key), `stock`, `featured`, `brand`, `specifications`, `isActive`.
+- **`orders`:** `orderNumber` (`FC-YYYYMMDD-XXXXXXXX`), embedded `customer` details, embedded `items[]` snapshots (`productId`, `productName`, `unitPrice`, `quantity`, `lineTotal`), `subtotal`, `shippingFee`, `totalAmount`, `paymentMethod`, `paymentStatus`, `orderStatus`.
 
 ```mermaid
 erDiagram
     PRODUCTS {
         ObjectId _id PK
+        String sku
         String name
         String slug
         String description
         Number price
         String category
-        String imageUrl
+        String image
         Number stock
+        Boolean featured
         String brand
         Boolean isActive
         Date createdAt
@@ -83,7 +87,7 @@ erDiagram
 
     ORDER_ITEM {
         ObjectId productId FK
-        String name
+        String productName
         Number unitPrice
         Number quantity
         Number lineTotal
@@ -95,71 +99,29 @@ erDiagram
 
 ---
 
-## 5. REST API Communication
-Frontend and backend communicate strictly via **JSON over HTTP** using RESTful conventions:
-
-- Requests use standard HTTP verbs (`GET` to read data, `POST` to create new orders).
-- Responses return consistent JSON envelopes with clear HTTP status codes:
-  - `200 OK` / `201 Created` for successful reads and creations.
-  - `400 Bad Request` / `404 Not Found` / `409 Conflict` for client validation or stock issues.
-  - `500 Internal Server Error` for unexpected server failures.
-
----
-
-## 6. Folder Structure and Responsibilities
-```text
-FitCart/
-├── client/
-│   └── src/
-│       ├── components/   # Reusable UI components (ProductCard, Navbar, etc.)
-│       ├── pages/        # Route-level page components
-│       ├── services/     # API communication functions (fetch/axios calls)
-│       ├── hooks/        # Custom React hooks
-│       ├── context/      # Global state (e.g., CartContext)
-│       ├── types/        # TypeScript interfaces and type definitions
-│       ├── utils/        # Pure helper functions (formatting, validation)
-│       └── tests/        # Vitest + React Testing Library unit/component tests
-├── server/
-│   └── src/
-│       ├── config/       # Environment and database connection setup
-│       ├── controllers/  # HTTP request/response handlers
-│       ├── models/       # Mongoose schemas and models (Product, Order)
-│       ├── routes/       # Express route definitions
-│       ├── services/     # Business logic (order pricing, stock updates)
-│       ├── middleware/   # Validation, error handling, 404 middleware
-│       └── tests/        # Supertest + Vitest API integration tests
-└── docs/                 # Planning, architecture, DB, API, and AI usage docs
-```
-
----
-
-## 7. Customer Journey
+## 5. Customer Journey
 ```mermaid
 flowchart TD
-    A["Visit FitCart Storefront"] --> B["Browse Product Listing"]
-    B --> C{"Search or Filter?"}
-    C -->|"Yes"| D["Enter Keyword or Pick Category"]
+    A["Visit FitCart Storefront"] --> B["Load Products from Express API"]
+    B --> C{"Search, Filter, or Sort?"}
+    C -->|"Yes"| D["GET /api/products?search=...&category=...&sort=..."]
     D --> B
-    C -->|"No"| E["Click Product to View Details"]
+    C -->|"No"| E["Click Product -> GET /api/products/:id"]
     E --> F{"In Stock?"}
-    F -->|"No"| G["See Out of Stock Badge"]
-    F -->|"Yes"| H["Add to Cart"]
+    F -->|"No"| G["Out of Stock Badge (Button Disabled)"]
+    F -->|"Yes"| H["Add to Cart (CartContext + localStorage)"]
     H --> I["Open Cart & Adjust Quantities or Remove Items"]
     I --> J{"Cart Empty?"}
-    J -->|"Yes"| K["Checkout Blocked - Prompt to Add Items"]
-    J -->|"No"| L["Proceed to Checkout Form"]
-    L --> M{"Form Valid?"}
-    M -->|"No"| N["Show Validation Errors"]
-    N --> L
-    M -->|"Yes"| O["Submit Mock Order to API"]
-    O --> P["View Order Confirmation with Unique Order ID"]
+    J -->|"Yes"| K["Checkout Blocked"]
+    J -->|"No"| L["Fill Validated Checkout Form"]
+    L --> M["POST /api/orders (Server Calculates Totals & Decrements Stock)"]
+    M --> N["Clear Cart & Navigate to /order-confirmation/:orderId"]
+    N --> O["GET /api/orders/:id on Refresh"]
 ```
 
 ---
 
-## 8. Data Flow Explanation & Order Creation Sequence
-When a shopper places an order, the frontend sends only customer details, payment choice, and `{ productId, quantity }` pairs. The backend **never trusts prices sent by the browser**; instead, it reads current prices and stock directly from MongoDB, validates stock, computes totals, saves the order, and updates stock.
-
+## 6. Order Creation Sequence
 ```mermaid
 sequenceDiagram
     actor User as Shopper
@@ -168,32 +130,29 @@ sequenceDiagram
     participant DB as MongoDB Database
 
     User->>UI: Fill checkout form & click Place Order
-    UI->>UI: Validate form fields & non-empty cart
+    UI->>UI: Validate form fields & disable button
     UI->>API: POST /api/orders (customer, items, paymentMethod)
-    API->>API: Validate request payload structure
-    API->>DB: Query Products by productIds
-    DB-->>API: Return authoritative product docs (price, stock)
-    API->>API: Check stock >= quantity for every item
+    API->>API: Zod validation & unsafe-key check
+    API->>DB: Query active Products by productIds
+    DB-->>API: Return authoritative prices & stock
+    API->>API: Merge duplicates, verify stock, compute totals in paise
     alt Insufficient stock or invalid product
         API-->>UI: 400 / 404 / 409 Error JSON
-        UI-->>User: Display clear error message
+        UI-->>User: Preserve cart/form & show error
     else All items valid & in stock
-        API->>API: Compute unitPrice, lineTotal, subtotal, shippingFee, totalAmount
-        API->>API: Generate unique orderNumber
-        API->>DB: Insert new Order document
-        API->>DB: Decrement stock for each purchased Product
+        API->>DB: Atomic stock decrement (with rollback on error)
+        API->>DB: Insert Order document with unpredictable orderNumber
         DB-->>API: Saved Order document
-        API-->>UI: 201 Created (Order JSON)
+        API-->>UI: 201 Created (Safe Confirmation DTO)
         UI->>UI: Clear cart state
-        UI-->>User: Render Order Confirmation page
+        UI-->>User: Render Order Confirmation (/order-confirmation/:orderId)
     end
 ```
 
 ---
 
-## 9. Real-World Analogy: How React, Express, and MongoDB Communicate
-Think of FitCart like ordering food at a well-organized restaurant:
-
-1. **React (The Waiter & Menu):** You look at the menu (Product Listing), ask the waiter for options without dairy (Category Filter), and write down what you want on your table slip (Shopping Cart). Even if someone scribbled a fake price of `$1` on their napkin, the waiter does not decide the final bill.
-2. **Express.js (The Kitchen Manager / Cashier):** The waiter brings your order slip to Express via a standardized order window (**REST API**). Express checks the kitchen inventory to make sure the items are actually in stock, looks up the **official menu prices**, adds up the subtotal and delivery fee, prints a receipt with a unique order number, and hands the receipt back to the waiter.
-3. **MongoDB (The Pantry & Accounting Ledger):** MongoDB is where the official product list, current stock counts, and permanent order receipts are stored safely. Whenever Express needs to look up a price or save a confirmed order, it reads from or writes to MongoDB.
+## 7. Real-World Analogy: How React, Express, and MongoDB Communicate
+Think of FitCart like ordering food at a restaurant:
+1. **React (The Waiter & Menu):** Displays the live menu fetched from the kitchen, lets you filter dishes, and writes down your selections on a slip (`CartContext`).
+2. **Express.js (The Kitchen Manager / Cashier):** Receives your order slip via the REST API, checks kitchen inventory, looks up the **official menu prices**, computes the final bill in integer paise, prints an order confirmation number, and returns a receipt without revealing private diner info publicly.
+3. **MongoDB (The Pantry & Accounting Ledger):** Stores all 20 products, current stock counts, and confirmed orders permanently.

@@ -1,6 +1,6 @@
 # FitCart — API Design
 
-Base URL (local development): `http://localhost:5000`  
+Base URL (local development): `http://localhost:5000` (configured on the frontend via `VITE_API_BASE_URL=http://localhost:5000/api` in `client/.env.local`)  
 All endpoints exchange `application/json` payloads. Currency values are in **Indian Rupees (`₹`)**, calculated server-side in integer paise.
 
 ---
