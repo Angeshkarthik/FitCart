@@ -86,6 +86,7 @@ sequenceDiagram
 1. **React 19 ESLint `react-hooks/set-state-in-effect` errors:** Calling `setState` synchronously inside `useEffect` (for loading flags or syncing `urlSearch`) failed ESLint v10 + `eslint-plugin-react-hooks` v7. **Fix:** Derived `isLoading` by comparing `loadedKey !== currentQueryKey` and synced `urlSearch` / `prevId` using React's state-during-render pattern.
 2. **Phase 2 SKU vs MongoDB ObjectId in persisted `localStorage`:** Old cart rows stored `fc-str-001` as `id`, which would fail `POST /api/orders` ObjectId validation. **Fix:** Preserved `sku` on the backend `Product` schema and matched `id`, `sku`, and `slug` during `reconcileCartWithCatalog`.
 3. **Cart migration test fixture inheriting `sku`:** Spreading `...sampleSecond` into a discontinued test item copied `sku: 'fc-acc-005'`, causing `reconcileCartWithCatalog` to match it. **Fix:** Set explicit `sku: 'discontinued-sku'` and `slug: 'discontinued-item'` on the discontinued test fixture.
+4. **Checkout `"Invalid productId format"` under React 19 `<StrictMode>`:** `hasAttemptedInitialSync` blocked remount catalog reconciliation after `<StrictMode>` aborted the first mount's fetch, leaving legacy `fc-str-001` SKUs in `localStorage`. **Fix:** Documented in full in `docs/DEBUGGING_REPORT.md` (completed-sync tracking + Checkout pre-submit reconciliation + `isValidObjectId` guard).
 
 ---
 
