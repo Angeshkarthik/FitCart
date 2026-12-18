@@ -10,10 +10,14 @@ export interface CartActionFeedback {
 export interface CartContextValue {
   items: CartItem[];
   totals: CartTotals;
+  syncNotices: string[];
+  isSyncing: boolean;
   addToCart: (product: Product, quantity?: number) => CartActionFeedback;
   updateQuantity: (productId: string, quantity: number) => CartActionFeedback;
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
+  clearSyncNotices: () => void;
+  syncCartWithCatalog: () => Promise<void>;
 }
 
 export const CartContext = createContext<CartContextValue | undefined>(undefined);

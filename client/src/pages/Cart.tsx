@@ -1,14 +1,21 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ShoppingBag, Trash2 } from 'lucide-react';
+import { ArrowRight, Info, ShoppingBag, Trash2, X } from 'lucide-react';
 import { useCart } from '../hooks/useCart';
-import { PRODUCT_FALLBACK_IMAGE } from '../data/products';
+import { PRODUCT_FALLBACK_IMAGE } from '../utils/productImages';
 import { QuantitySelector } from '../components/QuantitySelector';
 import { OrderSummary } from '../components/OrderSummary';
 import { formatCurrency } from '../utils/formatCurrency';
 
 export function Cart() {
-  const { items, totals, updateQuantity, removeFromCart } = useCart();
+  const {
+    items,
+    totals,
+    syncNotices,
+    clearSyncNotices,
+    updateQuantity,
+    removeFromCart,
+  } = useCart();
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const handleQuantityChange = (productId: string, nextQuantity: number) => {
@@ -23,6 +30,29 @@ export function Cart() {
   if (items.length === 0) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6 lg:px-8">
+        {syncNotices.length > 0 && (
+          <div
+            role="status"
+            className="mb-8 border border-neutral-300 bg-neutral-50 px-4 py-3 text-left text-xs text-neutral-700"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <ul className="list-disc space-y-1 pl-4">
+                {syncNotices.map((notice, idx) => (
+                  <li key={idx}>{notice}</li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                aria-label="Dismiss cart notices"
+                onClick={clearSyncNotices}
+                className="text-neutral-500 hover:text-neutral-950"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="mx-auto flex h-16 w-16 items-center justify-center border border-neutral-200 bg-neutral-100">
           <ShoppingBag className="h-7 w-7 text-neutral-700" />
         </div>
@@ -54,6 +84,30 @@ export function Cart() {
           Shopping Bag ({totals.itemCount})
         </h1>
       </div>
+
+      {syncNotices.length > 0 && (
+        <div
+          role="status"
+          className="mt-6 flex items-start justify-between gap-3 border border-neutral-300 bg-neutral-50 px-4 py-3 text-xs text-neutral-800 sm:text-sm"
+        >
+          <div className="flex items-start gap-2.5">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-neutral-950" />
+            <ul className="space-y-1">
+              {syncNotices.map((notice, idx) => (
+                <li key={idx}>{notice}</li>
+              ))}
+            </ul>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss cart notices"
+            onClick={clearSyncNotices}
+            className="text-neutral-500 hover:text-neutral-950"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {errorBanner && (
         <div
