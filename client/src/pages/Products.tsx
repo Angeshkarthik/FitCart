@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { RefreshCw, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import { getAllProducts } from '../services/productService';
@@ -24,21 +24,24 @@ export function Products() {
     ? urlCategory
     : 'All';
 
+  const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
   const [searchInput, setSearchInput] = useState(urlSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
   const [sortBy, setSortBy] = useState<SortOption>('featured');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  if (urlSearch !== prevUrlSearch) {
+    setPrevUrlSearch(urlSearch);
+    setSearchInput(urlSearch);
+    setDebouncedSearch(urlSearch);
+  }
 
   const [products, setProducts] = useState<Product[]>([]);
   const [matchingCount, setMatchingCount] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const requestIdRef = useRef(0);
 
-  // Sync local searchInput when URL ?search= changes externally (e.g., Navbar search)
-  useEffect(() => {
-    setSearchInput(urlSearch);
-    setDebouncedSearch(urlSearch);
-  }, [urlSearch]);
+  const currentQueryKey = `${debouncedSearch.trim()}|${activeCategory}|${sortBy}|${reloadKey}`;
 
   // Debounce search typing (250ms) and keep URL query parameters synced
   useEffect(() => {
@@ -60,54 +63,41 @@ export function Products() {
     return () => clearTimeout(timer);
   }, [searchInput, searchParams, setSearchParams]);
 
-  const fetchCatalog = useCallback(
-    async (
-      query: { search: string; category: 'All' | ProductCategory; sort: SortOption },
-      signal?: AbortSignal,
-    ) => {
-      const currentReqId = ++requestIdRef.current;
-      setIsLoading(true);
-      setError(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const requestKey = `${debouncedSearch.trim()}|${activeCategory}|${sortBy}|${reloadKey}`;
 
-      try {
-        const response = await getAllProducts(
-          {
-            search: query.search,
-            category: query.category,
-            sort: query.sort,
-            limit: 50,
-          },
-          signal,
-        );
-
-        if (currentReqId !== requestIdRef.current) return;
+    getAllProducts(
+      {
+        search: debouncedSearch,
+        category: activeCategory,
+        sort: sortBy,
+        limit: 50,
+      },
+      controller.signal,
+    )
+      .then((response) => {
+        if (controller.signal.aborted) return;
         setProducts(response.products);
         setMatchingCount(response.total);
-      } catch (err) {
+        setError(null);
+        setLoadedKey(requestKey);
+      })
+      .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        if (currentReqId !== requestIdRef.current) return;
+        if (controller.signal.aborted) return;
         setError(
           err instanceof Error
             ? err.message
             : 'Unable to load products from the FitCart server.',
         );
-      } finally {
-        if (currentReqId === requestIdRef.current && !signal?.aborted) {
-          setIsLoading(false);
-        }
-      }
-    },
-    [],
-  );
+        setLoadedKey(requestKey);
+      });
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetchCatalog(
-      { search: debouncedSearch, category: activeCategory, sort: sortBy },
-      controller.signal,
-    );
     return () => controller.abort();
-  }, [debouncedSearch, activeCategory, sortBy, fetchCatalog]);
+  }, [debouncedSearch, activeCategory, sortBy, reloadKey]);
+
+  const isLoading = loadedKey !== currentQueryKey;
 
   const handleCategoryChange = (category: 'All' | ProductCategory) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -124,6 +114,11 @@ export function Products() {
     setDebouncedSearch('');
     setSortBy('featured');
     setSearchParams({}, { replace: true });
+  };
+
+  const handleRetry = () => {
+    setError(null);
+    setReloadKey((prev) => prev + 1);
   };
 
   const hasActiveFilters =
@@ -260,13 +255,7 @@ export function Products() {
           <p className="mx-auto mt-2 max-w-md text-sm text-neutral-700">{error}</p>
           <button
             type="button"
-            onClick={() =>
-              void fetchCatalog({
-                search: debouncedSearch,
-                category: activeCategory,
-                sort: sortBy,
-              })
-            }
+            onClick={handleRetry}
             className="mt-6 inline-flex items-center gap-2 bg-neutral-950 px-6 py-3 text-xs font-semibold tracking-wider text-white uppercase transition-colors hover:bg-neutral-800"
           >
             <RefreshCw className="h-3.5 w-3.5" />

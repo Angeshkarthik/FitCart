@@ -48,32 +48,46 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, [items]);
 
+  const applyCatalogSync = useCallback((catalog: Product[]) => {
+    setItems((prev) => {
+      if (prev.length === 0) return prev;
+      const result = reconcileCartWithCatalog(prev, catalog);
+      if (result.notices.length > 0) {
+        setSyncNotices(result.notices);
+      }
+      return result.items;
+    });
+  }, []);
+
   const syncCartWithCatalog = useCallback(async () => {
     setIsSyncing(true);
     try {
       const response = await getAllProducts({ limit: 50 });
-      setItems((prev) => {
-        if (prev.length === 0) return prev;
-        const result = reconcileCartWithCatalog(prev, response.products);
-        if (result.notices.length > 0) {
-          setSyncNotices(result.notices);
-        }
-        return result.items;
-      });
+      applyCatalogSync(response.products);
     } catch {
       // Preserve cart contents safely during temporary backend outages
     } finally {
       setIsSyncing(false);
     }
-  }, []);
+  }, [applyCatalogSync]);
 
   useEffect(() => {
-    if (hasAttemptedInitialSync.current) return;
+    if (hasAttemptedInitialSync.current || items.length === 0) return;
     hasAttemptedInitialSync.current = true;
-    if (items.length > 0) {
-      void syncCartWithCatalog();
-    }
-  }, [items.length, syncCartWithCatalog]);
+    const controller = new AbortController();
+
+    getAllProducts({ limit: 50 }, controller.signal)
+      .then((response) => {
+        if (!controller.signal.aborted) {
+          applyCatalogSync(response.products);
+        }
+      })
+      .catch(() => {
+        // Preserve stored cart items on temporary backend failures
+      });
+
+    return () => controller.abort();
+  }, [items.length, applyCatalogSync]);
 
   const addToCart = useCallback(
     (product: Product, quantity = 1): CartActionFeedback => {

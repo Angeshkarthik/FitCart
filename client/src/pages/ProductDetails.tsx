@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, RefreshCw, ShoppingBag } from 'lucide-react';
 import { ApiError } from '../services/api';
@@ -17,31 +17,45 @@ export function ProductDetails() {
 
   const [product, setProduct] = useState<Product | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState('');
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [prevId, setPrevId] = useState(id);
   const [quantity, setQuantity] = useState(1);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(
     null,
   );
 
-  const loadProduct = useCallback(
-    async (productId: string, signal?: AbortSignal) => {
-      setIsLoading(true);
-      setNotFound(false);
-      setError(null);
-      setFeedback(null);
-      setQuantity(1);
+  if (id !== prevId) {
+    setPrevId(id);
+    setQuantity(1);
+    setFeedback(null);
+  }
 
-      try {
-        const fetched = await getProductById(productId, signal);
-        if (signal?.aborted) return;
+  const currentKey = `${id ?? ''}|${reloadKey}`;
+
+  useEffect(() => {
+    if (!id) return;
+
+    const controller = new AbortController();
+    const requestKey = `${id}|${reloadKey}`;
+
+    getProductById(id, controller.signal)
+      .then(async (fetched) => {
+        if (controller.signal.aborted) return;
         setProduct(fetched);
+        setNotFound(false);
+        setError(null);
+        setLoadedKey(requestKey);
 
         try {
-          const categoryItems = await getProductsByCategory(fetched.category, signal);
-          if (!signal?.aborted) {
+          const categoryItems = await getProductsByCategory(
+            fetched.category,
+            controller.signal,
+          );
+          if (!controller.signal.aborted) {
             setRelatedProducts(
               categoryItems.filter((item) => item.id !== fetched.id).slice(0, 4),
             );
@@ -49,11 +63,14 @@ export function ProductDetails() {
         } catch {
           // Related products are supplementary; ignore non-critical errors
         }
-      } catch (err) {
+      })
+      .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         if (err instanceof ApiError && (err.status === 400 || err.status === 404)) {
           setNotFound(true);
           setProduct(null);
+          setError(null);
         } else {
           setError(
             err instanceof Error
@@ -61,25 +78,18 @@ export function ProductDetails() {
               : 'Unable to load product details from the server.',
           );
         }
-      } finally {
-        if (!signal?.aborted) {
-          setIsLoading(false);
-        }
-      }
-    },
-    [],
-  );
+        setLoadedKey(requestKey);
+      });
 
-  useEffect(() => {
-    if (!id) {
-      setNotFound(true);
-      setIsLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    void loadProduct(id, controller.signal);
     return () => controller.abort();
-  }, [id, loadProduct]);
+  }, [id, reloadKey]);
+
+  const isLoading = Boolean(id) && loadedKey !== currentKey;
+
+  const handleRetry = () => {
+    setError(null);
+    setReloadKey((prev) => prev + 1);
+  };
 
   if (isLoading) {
     return (
@@ -112,7 +122,7 @@ export function ProductDetails() {
         <div className="mt-8 flex flex-wrap justify-center gap-4">
           <button
             type="button"
-            onClick={() => id && void loadProduct(id)}
+            onClick={handleRetry}
             className="inline-flex items-center gap-2 bg-neutral-950 px-6 py-3 text-xs font-semibold tracking-wider text-white uppercase transition-colors hover:bg-neutral-800"
           >
             <RefreshCw className="h-4 w-4" />
@@ -129,7 +139,7 @@ export function ProductDetails() {
     );
   }
 
-  if (notFound || !product) {
+  if (!id || notFound || !product) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6 lg:px-8">
         <p className="text-xs font-bold tracking-widest text-neutral-500 uppercase">

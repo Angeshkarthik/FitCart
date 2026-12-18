@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Info, RefreshCw } from 'lucide-react';
 import { ApiError } from '../services/api';
@@ -15,57 +15,58 @@ export function OrderConfirmation() {
   const location = useLocation();
   const state = location.state as LocationState | null;
 
-  const [order, setOrder] = useState<OrderConfirmationData | null>(state?.order ?? null);
-  const [isLoading, setIsLoading] = useState(!state?.order);
+  const stateOrder =
+    state?.order && state.order._id === orderId ? state.order : null;
+
+  const [fetchedOrder, setFetchedOrder] = useState<OrderConfirmationData | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState('');
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadOrder = useCallback(async (id: string, signal?: AbortSignal) => {
-    setIsLoading(true);
-    setNotFound(false);
-    setError(null);
-
-    try {
-      const fetched = await getOrderById(id, signal);
-      if (!signal?.aborted) {
-        setOrder(fetched);
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      if (err instanceof ApiError && (err.status === 400 || err.status === 404)) {
-        setNotFound(true);
-        setOrder(null);
-      } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to retrieve your order confirmation.',
-        );
-      }
-    } finally {
-      if (!signal?.aborted) {
-        setIsLoading(false);
-      }
-    }
-  }, []);
+  const currentKey = `${orderId ?? ''}|${reloadKey}`;
 
   useEffect(() => {
-    if (state?.order && state.order._id === orderId) {
-      setOrder(state.order);
-      setIsLoading(false);
-      return;
-    }
-
-    if (!orderId) {
-      setNotFound(true);
-      setIsLoading(false);
-      return;
-    }
+    if (stateOrder || !orderId) return;
 
     const controller = new AbortController();
-    void loadOrder(orderId, controller.signal);
+    const requestKey = `${orderId}|${reloadKey}`;
+
+    getOrderById(orderId, controller.signal)
+      .then((fetched) => {
+        if (controller.signal.aborted) return;
+        setFetchedOrder(fetched);
+        setNotFound(false);
+        setError(null);
+        setLoadedKey(requestKey);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
+        if (err instanceof ApiError && (err.status === 400 || err.status === 404)) {
+          setNotFound(true);
+          setFetchedOrder(null);
+          setError(null);
+        } else {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to retrieve your order confirmation.',
+          );
+        }
+        setLoadedKey(requestKey);
+      });
+
     return () => controller.abort();
-  }, [orderId, state?.order, loadOrder]);
+  }, [orderId, stateOrder, reloadKey]);
+
+  const order = stateOrder ?? fetchedOrder;
+  const isLoading = !stateOrder && Boolean(orderId) && loadedKey !== currentKey;
+
+  const handleRetry = () => {
+    setError(null);
+    setReloadKey((prev) => prev + 1);
+  };
 
   if (isLoading) {
     return (
@@ -92,7 +93,7 @@ export function OrderConfirmation() {
         <div className="mt-8 flex flex-wrap justify-center gap-4">
           <button
             type="button"
-            onClick={() => orderId && void loadOrder(orderId)}
+            onClick={handleRetry}
             className="inline-flex items-center gap-2 bg-neutral-950 px-6 py-3 text-xs font-bold tracking-widest text-white uppercase transition-colors hover:bg-neutral-800"
           >
             <RefreshCw className="h-4 w-4" />
@@ -109,7 +110,7 @@ export function OrderConfirmation() {
     );
   }
 
-  if (notFound || !order) {
+  if (!orderId || notFound || !order) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6 lg:px-8">
         <p className="text-xs font-bold tracking-widest text-neutral-500 uppercase">

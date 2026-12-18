@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, RefreshCw, ShieldCheck, ShoppingBag, Truck } from 'lucide-react';
 import {
@@ -16,37 +16,42 @@ import { formatCurrency } from '../utils/formatCurrency';
 export function Home() {
   const [products, setProducts] = useState<Product[]>([]);
   const [totalCount, setTotalCount] = useState<number | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState(-1);
   const [error, setError] = useState<string | null>(null);
-
-  const loadFeatured = useCallback(async (signal?: AbortSignal) => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await getAllProducts({ limit: 50 }, signal);
-      setProducts(response.products);
-      setTotalCount(response.total);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to load featured products from the server.',
-      );
-    } finally {
-      if (!signal?.aborted) {
-        setIsLoading(false);
-      }
-    }
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadFeatured(controller.signal);
-    return () => controller.abort();
-  }, [loadFeatured]);
 
+    getAllProducts({ limit: 50 }, controller.signal)
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        setProducts(response.products);
+        setTotalCount(response.total);
+        setError(null);
+        setLoadedKey(reloadKey);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (controller.signal.aborted) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load featured products from the server.',
+        );
+        setLoadedKey(reloadKey);
+      });
+
+    return () => controller.abort();
+  }, [reloadKey]);
+
+  const isLoading = loadedKey !== reloadKey;
   const featuredProducts = products.filter((product) => product.featured);
+
+  const handleRetry = () => {
+    setError(null);
+    setReloadKey((prev) => prev + 1);
+  };
 
   return (
     <div>
@@ -173,7 +178,7 @@ export function Home() {
               <p className="mx-auto mt-2 max-w-md text-sm text-neutral-600">{error}</p>
               <button
                 type="button"
-                onClick={() => void loadFeatured()}
+                onClick={handleRetry}
                 className="mt-5 inline-flex items-center gap-2 bg-neutral-950 px-5 py-2.5 text-xs font-semibold tracking-wider text-white uppercase transition-colors hover:bg-neutral-800"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
